@@ -1,0 +1,105 @@
+// pds.js — read records from a PDS. Local-first: discovery via the configured
+// PDS's sync.listRepos; identity via plc.directory with a fallback to the
+// configured PDS so it keeps working offline.
+export const COLLECTION = "net.bisks.protoxiv.paper";
+const PLC = "https://plc.directory";
+
+export function pdsBase() {
+  return (localStorage.getItem("arkxiv:pds") || "http://localhost:2583").replace(/\/$/, "");
+}
+export function setPdsBase(u) { localStorage.setItem("arkxiv:pds", u.replace(/\/$/, "")); }
+
+async function getJson(url) {
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return res.json();
+}
+
+const idCache = new Map();
+export async function resolveIdentity(did) {
+  if (idCache.has(did)) return idCache.get(did);
+  const p = (async () => {
+    try {
+      let doc = null;
+      if (did.startsWith("did:plc:")) doc = await getJson(`${PLC}/${did}`);
+      else if (did.startsWith("did:web:")) {
+        const host = did.slice(8).replace(/%3A/g, ":").replace(/:/g, "/");
+        doc = await getJson(`https://${host}/.well-known/did.json`);
+      }
+      const svc = (doc?.service || []).find(s => s.id === "#atproto_pds" || s.type === "AtprotoPersonalDataServer");
+      const aka = (doc?.alsoKnownAs || []).find(a => typeof a === "string" && a.startsWith("at://"));
+      return { did, pds: (svc?.serviceEndpoint || pdsBase()).replace(/\/$/, ""), handle: aka ? aka.slice(5) : did };
+    } catch (_) {
+      return { did, pds: pdsBase(), handle: did };
+    }
+  })();
+  idCache.set(did, p);
+  return p;
+}
+
+export async function listRepos() {
+  const out = []; let cursor;
+  do {
+    const q = new URLSearchParams({ limit: "100" });
+    if (cursor) q.set("cursor", cursor);
+    const d = await getJson(`${pdsBase()}/xrpc/com.atproto.sync.listRepos?${q}`);
+    out.push(...(d.repos || [])); cursor = d.cursor;
+  } while (cursor);
+  return out;
+}
+
+export async function describeRepo(did) {
+  const id = await resolveIdentity(did);
+  return getJson(`${id.pds}/xrpc/com.atproto.repo.describeRepo?repo=${encodeURIComponent(did)}`);
+}
+
+export async function listRecords(did, collection) {
+  const id = await resolveIdentity(did);
+  const out = []; let cursor;
+  do {
+    const q = new URLSearchParams({ repo: did, collection, limit: "100" });
+    if (cursor) q.set("cursor", cursor);
+    const d = await getJson(`${id.pds}/xrpc/com.atproto.repo.listRecords?${q}`);
+    out.push(...(d.records || [])); cursor = d.cursor;
+  } while (cursor);
+  return out;
+}
+
+export async function getRecord(did, collection, rkey) {
+  const id = await resolveIdentity(did);
+  const q = new URLSearchParams({ repo: did, collection, rkey });
+  return getJson(`${id.pds}/xrpc/com.atproto.repo.getRecord?${q}`);
+}
+
+export function toPaper(identity, uri, value) {
+  if (!value || typeof value !== "object" || typeof value.title !== "string") return null;
+  const rkey = uri.split("/").pop();
+  const ms = Date.parse(value.createdAt || "");
+  return {
+    did: identity.did, handle: identity.handle, rkey, uri,
+    title: value.title,
+    authors: Array.isArray(value.authors) ? value.authors.filter(a => typeof a === "string") : [],
+    abstract: typeof value.abstract === "string" ? value.abstract : "",
+    categories: Array.isArray(value.categories) ? value.categories.filter(c => typeof c === "string") : [],
+    typst: typeof value.typst === "string" ? value.typst : "",
+    createdAt: Number.isFinite(ms) ? ms : 0,
+  };
+}
+
+// Every paper across every repo on the configured PDS.
+export async function listPapers(onProgress) {
+  const repos = await listRepos();
+  const papers = [];
+  for (const r of repos) {
+    if (onProgress) onProgress(r.did);
+    try {
+      const id = await resolveIdentity(r.did);
+      const recs = await listRecords(r.did, COLLECTION);
+      for (const rec of recs) {
+        const p = toPaper(id, rec.uri, rec.value);
+        if (p) papers.push(p);
+      }
+    } catch (_) { /* repo may not hold the collection */ }
+  }
+  return papers.sort((a, b) => b.createdAt - a.createdAt);
+}

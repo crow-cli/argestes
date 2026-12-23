@@ -1,0 +1,8 @@
+pds/pds.env
+pds/data/
+pds/accounts.json
+__pycache__/
+*.pyc
+app/vendor/
+app-server.log
+*.log

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>arkxiv — a local viewer for preprints on atproto</title>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><a href="#/">ark<span>xiv</span></a></h1>
+    <p class="sub">a local viewer for preprints stored as atproto records. papers are Typst source in authors' PDSes, compiled to SVG in your browser.</p>
+    <nav>
+      <a href="#/" data-nav="papers">papers</a>
+      <a href="#/repos" data-nav="repos">repos</a>
+    </nav>
+    <form id="pdsForm" class="pdsbar">
+      <label for="pdsUrl">PDS</label>
+      <input id="pdsUrl" spellcheck="false"/>
+      <button type="submit" class="ghost">connect</button>
+    </form>
+  </header>
+  <main id="view"></main>
+  <footer class="note">
+    collection <code>net.bisks.protoxiv.paper</code> · records read straight from the PDS · Typst compiled client-side via typst.ts
+  </footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
