@@ -4,5 +4,8 @@ pds/accounts.json
 __pycache__/
 *.pyc
 app/vendor/
+book_demo/*.html
+book_demo/chapters/*.html
+book_demo/*.pdf
 app-server.log
 *.log

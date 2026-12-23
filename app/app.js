@@ -87,20 +87,37 @@ async function renderPaper(did, rkey) {
       <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
         ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}</div>
       <div class="uri">${esc(p.uri)}</div>
-      <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
+      <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabHtml">HTML</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
     </div>
     <div id="render" class="render"><div class="status">compiling Typst…</div></div>
+    <iframe id="htmlview" class="htmlview hidden" title="HTML rendering"></iframe>
     <pre id="source" class="block hidden"></pre>
     <pre id="json" class="block hidden"></pre>`;
   $("source").textContent = p.typst;
   $("json").textContent = JSON.stringify({ uri:p.uri, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>" } }, null, 2);
+  let htmlLoaded = false;
   const show = (which) => {
-    for (const t of ["Render","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
+    for (const t of ["Render","Html","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
     $("render").classList.toggle("hidden", which!=="render");
+    $("htmlview").classList.toggle("hidden", which!=="html");
     $("source").classList.toggle("hidden", which!=="source");
     $("json").classList.toggle("hidden", which!=="json");
+    if (which==="html" && !htmlLoaded) loadHtml();
   };
+  async function loadHtml() {
+    htmlLoaded = true;
+    const frame = $("htmlview");
+    try {
+      const res = await fetch("/render", { method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ typst:p.typst, title:p.title, authors:p.authors }) });
+      if (!res.ok) throw new Error(await res.text());
+      frame.srcdoc = await res.text();
+    } catch (e) {
+      frame.srcdoc = `<pre style="color:#b91c1c;padding:1rem">HTML render failed: ${esc(e.message||e)}</pre>`;
+    }
+  }
   $("tabRender").onclick=()=>show("render");
+  $("tabHtml").onclick=()=>show("html");
   $("tabSource").onclick=()=>show("source");
   $("tabJson").onclick=()=>show("json");
   try {

@@ -29,15 +29,26 @@ A paper is one record:
 - **Rendering** — typst.ts compiles the `typst` source to SVG in the browser.
   The compiler + renderer WASM are vendored under `app/vendor/`.
 
-## What is built and verified (milestone 1)
+## What is built and verified
 
 - Local PDS (`ghcr.io/bluesky-social/pds`) in Docker, dev mode, `.test` handles.
 - Seed script creates `alice.test` / `bob.test` and writes two paper records.
-- Viewer (`app/`): paper list with client-side filter, paper view (rendered /
-  source / record tabs), repo browser, raw record view.
+- Viewer (`app/`): paper list with client-side filter, paper view with four tabs
+  — **rendered** (Typst→SVG WASM), **HTML** (book-themed semantic HTML + MathML),
+  **typst source**, **record** — plus repo browser and raw record view.
 - Verified in a real browser: both a self-contained paper and one importing
   `@preview/arkheion` compile and render — headings, justified text, inline and
   display math, numbered sections, lists, inline code.
+- **HTML export works today.** `typst compile --features html` (CLI 0.15.1) emits
+  clean semantic HTML with **MathML** math. A tiny dev endpoint (`POST /render`)
+  compiles a paper and injects the recovered **book theme** (`book_demo/shared.typ`),
+  returned as a self-contained document shown in an iframe.
+- **Book theme reconstructed from memory** (`book_demo/`): the self-contained
+  "Jekyll for Typst" system — CSS as string vars in `shared.typ`, `#html.elem`
+  wrappers, `build.sh` (`typst compile --root . --features html`). Builds HTML + PDF.
+- **Off-box hosting:** the dev server binds `0.0.0.0`; the viewer derives the PDS
+  host from the page host and localizes `localhost` DID endpoints, so it works at
+  `http://<lan-ip>:8765` from another machine.
 
 ## Run it
 
@@ -55,10 +66,13 @@ docker compose -f pds/compose.yaml up -d
 # 4. seed accounts + papers
 uv --project ~/.agents/skills/use-uv run python scripts/seed.py
 
-# 5. serve the viewer
-uv --project ~/.agents/skills/use-uv run python -m http.server 8765 --directory app
-#    open http://localhost:8765
+# 5. serve the viewer + HTML render endpoint (binds 0.0.0.0)
+uv --project ~/.agents/skills/use-uv run python scripts/render_server.py
+#    open http://localhost:8765  (or http://<lan-ip>:8765 from another machine)
 ```
+
+The HTML tab needs the `typst` CLI on PATH (0.15+). The rendered/SVG tab is fully
+client-side and needs no CLI.
 
 The PDS listens on `http://localhost:2583`. Dev accounts get real `did:plc`
 documents whose `#atproto_pds` service points back at `http://localhost:2583`,
@@ -78,11 +92,12 @@ Credentials are written to `pds/accounts.json` (gitignored).
 
 ## Honest gaps
 
-- **HTML export.** The user wants HTML versions of every article. Typst's native
-  HTML export is experimental and not yet exposed in released typst.ts WASM
-  (upstream PR #894 is open). Today we render **SVG** (full visual fidelity, real
-  text nodes). Switch to native HTML once upstream ships it, or build the WASM
-  from that branch. The record itself is already machine-readable Typst source.
+- **Client-side HTML.** HTML export works today via the `typst` CLI (`--features
+  html`), served by the dev `/render` endpoint. It is **not yet client-side**:
+  released typst.ts WASM can compile the HTML target but not serialize it
+  (upstream PR #894 open). The SVG tab is fully client-side; the HTML tab moves
+  client-side when that ships. HTML export is experimental — wide display
+  equations can wrap awkwardly (the SVG tab lays them out perfectly).
 - **Runtime CDN.** The JS wrapper loads from esm.sh and default fonts / Universe
   packages fetch from a CDN at runtime. WASM is vendored; fonts/packages are not
   yet. Vendor them for fully offline operation.

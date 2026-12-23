@@ -4,8 +4,17 @@
 export const COLLECTION = "net.bisks.protoxiv.paper";
 const PLC = "https://plc.directory";
 
+// Default PDS follows the page host so the viewer works off-box (0.0.0.0 serve).
 export function pdsBase() {
-  return (localStorage.getItem("arkxiv:pds") || "http://localhost:2583").replace(/\/$/, "");
+  const def = `http://${location.hostname}:2583`;
+  return (localStorage.getItem("arkxiv:pds") || def).replace(/\/$/, "");
+}
+// DID docs from the dev PDS point at localhost; rewrite to the page host when
+// viewing from another machine.
+function localize(url) {
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") return url;
+  return url.replace(/^(https?:\/\/)localhost(:\d+)?/, `$1${location.hostname}$2`)
+            .replace(/^(https?:\/\/)127\.0\.0\.1(:\d+)?/, `$1${location.hostname}$2`);
 }
 export function setPdsBase(u) { localStorage.setItem("arkxiv:pds", u.replace(/\/$/, "")); }
 
@@ -28,7 +37,7 @@ export async function resolveIdentity(did) {
       }
       const svc = (doc?.service || []).find(s => s.id === "#atproto_pds" || s.type === "AtprotoPersonalDataServer");
       const aka = (doc?.alsoKnownAs || []).find(a => typeof a === "string" && a.startsWith("at://"));
-      return { did, pds: (svc?.serviceEndpoint || pdsBase()).replace(/\/$/, ""), handle: aka ? aka.slice(5) : did };
+      return { did, pds: localize((svc?.serviceEndpoint || pdsBase()).replace(/\/$/, "")), handle: aka ? aka.slice(5) : did };
     } catch (_) {
       return { did, pds: pdsBase(), handle: did };
     }
