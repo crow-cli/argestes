@@ -62,15 +62,27 @@ export async function bumpPeer(did, { ok = 0, fail = 0 }) {
   return p;
 }
 
+// Peers best-first by reputation: [{did, rev}] (rev from listRepos lets us
+// memoise absence proofs until the peer's head moves).
 export async function discoverPeers(selfDid) {
   const known = await store.getPeers();
   const score = new Map(known.map(p => [p.did, p.score || 0]));
-  let dids = [];
-  try { dids = (await listRepos()).map(r => r.did); } catch (_) { /* offline */ }
-  for (const p of known) if (!dids.includes(p.did)) dids.push(p.did);
-  dids = dids.filter(d => d !== selfDid);
-  dids.sort((a, b) => (score.get(b) || 0) - (score.get(a) || 0));
-  return dids;
+  let peers = [];
+  try { peers = (await listRepos()).map(r => ({ did: r.did, rev: r.rev || null })); } catch (_) { /* offline */ }
+  const have = new Set(peers.map(p => p.did));
+  for (const p of known) if (!have.has(p.did)) peers.push({ did: p.did, rev: null });
+  peers = peers.filter(p => p.did !== selfDid);
+  peers.sort((a, b) => (score.get(b.did) || 0) - (score.get(a.did) || 0));
+  return peers;
+}
+
+async function recordAbsent(did, rkey, rev) {
+  if (!rev) return;
+  const list = await store.getPeers();
+  const p = list.find(x => x.did === did) || { did, score: 0, ok: 0, failures: 0 };
+  p.absent = p.absent || {};
+  p.absent[rkey] = rev;
+  await store.putPeer(p);
 }
 
 // --- peer fan-out ------------------------------------------------------------
@@ -81,6 +93,15 @@ async function fetchShard(eng, did, bucket) {
   const rkey = shardRkey(bucket);
   const ckey = `${did}/${rkey}`;
   if (shardCache.has(ckey)) return shardCache.get(ckey);
+  // warm start: a shard blob we already verified and stored (hash re-checked)
+  try {
+    const st = await store.getShard(ckey);
+    if (st && st.bytes && eng.verify_raw_cid(st.bytes, st.blobCid)) {
+      const out = { bytes: st.bytes, cached: true };
+      shardCache.set(ckey, out);
+      return out;
+    }
+  } catch (_) { /* fall through to network */ }
   const key = `${NSID.shard}/${rkey}`;
   const car = await getProofCar(did, NSID.shard, rkey);
   const rec = JSON.parse(eng.proof_record(car, key));
@@ -98,6 +119,7 @@ async function fetchShard(eng, did, bucket) {
     if (!eng.verify_raw_cid(bytes, blobCid)) throw new Error("shard blob cid mismatch");
     if (eng.shard_summary(bytes) === "{}") throw new Error("not an AKXS1 shard");
     out = { bytes };
+    try { await store.putShard({ key: ckey, blobCid, bytes, at: Date.now() }); } catch (_) {}
   }
   shardCache.set(ckey, out);
   return out;
@@ -108,20 +130,27 @@ async function fetchShard(eng, did, bucket) {
 // rejected (bad proofs/blobs demote the peer).
 export async function peerSearch(eng, { query, peers, onHit, deadlineMs = 800 }) {
   const buckets = JSON.parse(eng.query_buckets(query));
-  const stats = { peers: 0, shards: 0, hits: 0, failed: 0, buckets: buckets.length };
+  const stats = { peers: 0, shards: 0, hits: 0, failed: 0, warm: 0, skipped: 0, buckets: buckets.length };
   if (!buckets.length) return stats;
   const deadline = performance.now() + deadlineMs;
-  for (const did of peers.slice(0, 8)) {
+  const known = new Map((await store.getPeers()).map(p => [p.did, p]));
+  const list = peers.map(p => (typeof p === "string" ? { did: p, rev: null } : p));
+  for (const { did, rev } of list.slice(0, 8)) {
     if (performance.now() > deadline) break;
     let tried = false;
+    const row = known.get(did) || {};
     for (const b of buckets) {
       if (performance.now() > deadline) break;
+      const rkey = shardRkey(b);
+      // absence memo: proven absent at this exact head → nothing to ask
+      if (rev && row.absent && row.absent[rkey] === rev) { stats.skipped++; continue; }
       let got;
       try { got = await fetchShard(eng, did, b); }
       catch (e) { stats.failed++; await bumpPeer(did, { fail: 1 }); continue; }
       tried = true;
-      if (got.absent) continue;
+      if (got.absent) { await recordAbsent(did, rkey, rev); continue; }
       stats.shards++;
+      if (got.cached) stats.warm++;
       for (const h of JSON.parse(eng.shard_search(got.bytes, query, 20))) {
         stats.hits++;
         if (onHit) onHit(h, did);

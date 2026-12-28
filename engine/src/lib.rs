@@ -95,6 +95,13 @@ pub fn proof_record(car_bytes: &[u8], key: &str) -> String {
         .unwrap_or_else(|| "{}".to_string())
 }
 
+/// Tokenize text the way the index does (lowercase, crude plural fold) →
+/// JSON array of terms.
+#[wasm_bindgen]
+pub fn tokenize_text(text: &str) -> String {
+    serde_json::to_string(&index::tokenize(text)).unwrap_or_else(|_| "[]".to_string())
+}
+
 /// Bucket id for a term: `u16_le(sha256(term)) % 256` (= first hash byte).
 #[wasm_bindgen]
 pub fn shard_bucket(term: &str) -> u32 {

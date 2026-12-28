@@ -2,7 +2,7 @@
 // papers keyed by AT-URI (with record cid + raw value + pds), repo state keyed
 // by DID ({did, rev, root, pds, lastCheck}), peers keyed by DID.
 const DB = "argestes";
-const VER = 1;
+const VER = 2;
 let opening = null;
 
 function open() {
@@ -14,6 +14,7 @@ function open() {
         if (!db.objectStoreNames.contains("papers")) db.createObjectStore("papers", { keyPath: "uri" });
         if (!db.objectStoreNames.contains("repos")) db.createObjectStore("repos", { keyPath: "did" });
         if (!db.objectStoreNames.contains("peers")) db.createObjectStore("peers", { keyPath: "did" });
+        if (!db.objectStoreNames.contains("shards")) db.createObjectStore("shards", { keyPath: "key" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -61,6 +62,11 @@ export const putPapers = (list) => putMany("papers", list);
 export const putPeer = (p) => putMany("peers", [p]);
 export const putRepoState = (s) => putMany("repos", [s]);
 export const getPeers = () => getAll("peers");
+
+// Verified shard blobs, keyed `${did}/${rkey}` → {key, blobCid, bytes, at}.
+// Bytes are re-CID-checked on read, so a stale or corrupt row is ignored.
+export const getShard = (key) => getOne("shards", key);
+export const putShard = (s) => putMany("shards", [s]);
 export const getRepoStates = () => getAll("repos");
 
 // Papers cached for one PDS (a paper written before pds was recorded is kept).

@@ -79,6 +79,12 @@ export function shard_search(shard_bytes: Uint8Array, query: string, limit: numb
 export function shard_summary(shard_bytes: Uint8Array): string;
 
 /**
+ * Tokenize text the way the index does (lowercase, crude plural fold) →
+ * JSON array of terms.
+ */
+export function tokenize_text(text: string): string;
+
+/**
  * Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
  */
 export function verify_absence_proof(car_bytes: Uint8Array, key: string): boolean;
@@ -115,6 +121,7 @@ export interface InitOutput {
     readonly shard_bucket: (a: number, b: number) => number;
     readonly shard_search: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly shard_summary: (a: number, b: number) => [number, number];
+    readonly tokenize_text: (a: number, b: number) => [number, number];
     readonly verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
     readonly verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;

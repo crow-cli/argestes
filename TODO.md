@@ -9,7 +9,7 @@ preprint viewer + client-side search engine on atproto.
 ## Identity & repo
 - [x] rename repo arkxiv → argestes (dir, README, docs, app strings) — done 2026-12-28
 - [x] new NSIDs under argestes.science: `science.argestes.shard`, `science.argestes.witness`, `science.argestes.peer`; keep reading `net.bisks.protoxiv.paper` for interop — done 2026-12-28: `NSID` map in app/lib/pds.js + docs
-- [ ] keep docs/architecture.md current with what is actually built
+- [x] keep docs/architecture.md current with what is actually built — done 2026-12-28: §11 implementation status (modules, exports, IndexedDB stores, AKXS1 layout, fan-out flow, honest gaps: deletions, commit sigs, top-5 only)
 
 ## Engine (Rust → WASM, `engine/argestes-core`)
 - [x] CID: sha-256 CIDv1 base32 for raw + dag-cbor; parse/verify CIDs — done 2026-12-28 (cargo test)
@@ -24,7 +24,7 @@ preprint viewer + client-side search engine on atproto.
 - [x] delta crawl: getLatestCommit → getRepo?since → index new records (M3) — done 2026-12-28: `parse_repo_diff` (WASM) on real diff CAR; submit.py paper while tab open → one 862 B `since` fetch → +1 paper indexed & searchable
 - [x] shard format (AKXS1) + bucket records `science.argestes.shard` (M4) — done 2026-12-28: `engine/src/shard.rs` codec + `build_shards`/`shard_search` wasm; `publishShards` uploaded 256 bucket records (256 KB) from alice.test
 - [x] peer fan-out + proof verification + reputation (M4) — done 2026-12-28: shard records via `sync.getRecord` proof → blob CID check → `shard_search` → record proof verify → folded into local index; tampered blob rejected and peer demoted (score -2)
-- [ ] recommendations (M5)
+- [x] recommendations (M5) — done 2026-12-28: local-only profile (localStorage) + query-less "recommended for you" strip (BM25 over profile terms + recency + author/category affinity), reason chips; in-memory+IDB shard cache and absence memo warm-start repeated peer queries
 
 ## Client (`app/`, static thin client — no server logic)
 - [x] local viewer exists: papers list, paper render via typst.ts WASM, assets from blobs, repo browser
@@ -34,7 +34,7 @@ preprint viewer + client-side search engine on atproto.
 - [x] sign-in with PDS: handle → plc DID doc → PDS → createSession (app password); session in localStorage; sign out — done 2026-12-28, verified in browser with thomas.test
 - [x] after sign-in: own repo view; later publish index shards back to PDS — done 2026-12-28; shard publishing still TODO under Engine
 - [x] dev PDS bar (`localhost:2583`) kept for local development — done 2026-12-28
-- [ ] small-screen / keyboard / accessibility pass
+- [x] small-screen / keyboard / accessibility pass — done 2026-12-28: skip link, focus-visible, labels, aria-live status, contrast, 390px layout no overflow (playwright)
 
 ## Local dev & tests
 - [x] local static server for `app/` + dev PDS at localhost:2583 — done 2026-12-28: http.server 8081, PDS docker 2583

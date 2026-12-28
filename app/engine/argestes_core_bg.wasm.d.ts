@@ -12,6 +12,7 @@ export const query_buckets: (a: number, b: number) => [number, number];
 export const shard_bucket: (a: number, b: number) => number;
 export const shard_search: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const shard_summary: (a: number, b: number) => [number, number];
+export const tokenize_text: (a: number, b: number) => [number, number];
 export const verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
 export const verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const verify_raw_cid: (a: number, b: number, c: number, d: number) => number;

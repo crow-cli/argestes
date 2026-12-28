@@ -341,3 +341,59 @@ set union by AT-URI keeping the newer record CID.
    or on miss. **Bucket-level disclosure only.**
 7. **Search text**: tokenize `abstract` + stripped Typst prose (skip code
    blocks) v1; **keep the raw source in the record for re-indexing later.**
+
+## 11. Implementation status — 2026-12-28 (local dev)
+
+What is actually built and tested (vs. the milestones in §9):
+
+- **Engine** `engine/argestes-core` (Rust→WASM, `bash engine/build.sh`): CID
+  v1 base32 parse/verify (`cid`), canonical DAG-CBOR encode + decode with
+  `$link`/`$bytes` (`cbor`), CAR v1 reader hash-checking every block (`car`),
+  MST inclusion/absence proofs + `parse_repo_diff` for `getRepo` CARs
+  (`proof`, `repo`), BM25 `SearchIndex` (`index`), AKXS1 shards (`shard`).
+  WASM exports: `cid_for_raw`, `cid_for_dag_cbor`, `verify_raw_cid`,
+  `verify_record_cid`, `encode_dag_cbor_json`, `verify_inclusion_proof`,
+  `verify_absence_proof`, `proof_summary`, `proof_record`, `parse_repo_diff`,
+  `tokenize_text`, `SearchIndex`, `shard_bucket`, `query_buckets`,
+  `build_shards`, `shard_search`, `shard_summary`.
+  Tests: 23 unit + 5 integration (`cargo test`), incl. real proof/diff CARs
+  from the dev PDS.
+- **Client** (`app/`, static, no server logic): papers list + WASM search,
+  verified ✓ chips (`verify_record_cid`), `mst proof ✓` via `getProofCar` +
+  `verify_inclusion_proof`, sign-in (`createSession`, session in localStorage),
+  repo/record browser, Typst render via typst.ts.
+- **Local store** (`app/lib/store.js`, IndexedDB db `argestes` v2): `papers`
+  (keyed AT-URI, with cid + raw value + pds), `repos` (`{did, rev, root, pds,
+  lastCheck}`), `peers` (reputation + absence memo), `shards` (verified AKXS1
+  blobs keyed `${did}/${rkey}`, re-CID-checked on read).
+- **Crawl** (M3): warm start paints from IndexedDB, then `listRepos` compares
+  `rev` per repo; changed repo → `getRepo?since=<rev>` diff CAR (new repo →
+  full `getRepo`) → `parse_repo_diff` → changed records verified and upserted.
+  Measured: 862 B diff for one new paper. **Gap**: deletions are not detected
+  (a diff CAR only carries added/changed blocks).
+- **Shards** (M4): `bucket(term) = sha256(term)[0]` (≡ `u16_le(sha256) % 256`,
+  B = 256); AKXS1 layout = magic `AKXS1` + version 1 + varint n_docs, n_terms,
+  doc table (uri, cid, title, authors, categories, createdAt, len), sorted term
+  dict with delta postings (doc id, tf, mask: 1 title / 2 abstract / 4 body),
+  512 B bloom (`{"$bytes": ...}`, bit = `u16_be(h[1..3]) % 4096`). Record:
+  `{ "$type":"science.argestes.shard", bucket, version:1, blob, summary:
+  {docs,terms,bytes,avgLen(int — atproto has no floats),builtAt}, bloom,
+  peers:[] }`, rkey `bNNN`. `publishShards` uploads blobs + putRecord from a
+  signed-in session (alice.test: 256 records, 256 050 B).
+- **Peer fan-out** (M4): `discoverPeers` = `listRepos` DIDs (with rev) +
+  known peers, sorted by reputation (`score = ok − 2·failures`). For each query
+  bucket (`query_buckets`) → `getRecord` proof → `proof_record` (verified
+  record cid) → `getBlob` + `verify_raw_cid` → `shard_search` → top candidates
+  verified with their own `getRecord` proof (`verifyHit`) and folded into the
+  local index ("via shard ✓"). Absence proofs memoised per peer head rev; shard
+  blobs cached in IndexedDB (`warm`/`absent@rev` counters in the status line).
+  A bad proof/cid/blob rejects the shard and demotes the peer.
+  **Gap**: hits are verified only for the top 5 candidates; commit *signatures*
+  are not yet verified (the hash chain to the commit root is).
+- **Recommendations** (M5): local-only profile in localStorage (term weights
+  from title×3/abstract×1 via `tokenize_text`, authors, categories, seen URIs);
+  query-less strip ranked BM25(profile terms) + recency + author/category
+  affinity; reason chip shown per recommendation.
+- **A11y / small screens**: skip link, focus-visible outline, `role=status
+  aria-live=polite` status, labelled inputs, route changes focus `#view`,
+  contrast fixes, ≤640 px layout with no horizontal overflow at 390 px.

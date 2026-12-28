@@ -299,6 +299,27 @@ export function shard_summary(shard_bytes) {
 }
 
 /**
+ * Tokenize text the way the index does (lowercase, crude plural fold) →
+ * JSON array of terms.
+ * @param {string} text
+ * @returns {string}
+ */
+export function tokenize_text(text) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.tokenize_text(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
  * @param {Uint8Array} car_bytes
  * @param {string} key

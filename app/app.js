@@ -6,6 +6,7 @@ import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
          fetchAsset, resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
 import * as store from "./lib/store.js";
 import { publishShards, discoverPeers, peerSearch, verifyHit, bumpPeer } from "./lib/shards.js";
+import { noteView, recommend } from "./lib/recommend.js";
 import { renderTypst } from "./lib/typst.js";
 import { engine } from "./lib/engine.js";
 
@@ -184,7 +185,8 @@ async function peerFanOut(q) {
   }
   if (epoch !== crawlEpoch || seq !== peerSeq) return;
   if (verified) { buildIndex(); loaded = true; }
-  state.peers = `peers: ${stats.peers} repo${stats.peers === 1 ? "" : "s"} · ${stats.shards} shard${stats.shards === 1 ? "" : "s"} · ${stats.hits} hit${stats.hits === 1 ? "" : "s"}${verified ? ` · ${verified} verified` : ""}${stats.failed ? ` · ${stats.failed} rejected` : ""}`;
+  const warm = [stats.warm ? `${stats.warm} warm` : "", stats.skipped ? `${stats.skipped} absent@rev` : ""].filter(Boolean).join(" · ");
+  state.peers = `peers: ${stats.peers} repo${stats.peers === 1 ? "" : "s"} · ${stats.shards} shard${stats.shards === 1 ? "" : "s"} · ${stats.hits} hit${stats.hits === 1 ? "" : "s"}${verified ? ` · ${verified} verified` : ""}${stats.failed ? ` · ${stats.failed} rejected` : ""}${warm ? ` · ${warm}` : ""}`;
   if ($("status")) paint();
 }
 
@@ -218,11 +220,11 @@ function renderAuth() {
     $("signout").onclick = () => { clearSession(); renderAuth(); };
     return;
   }
-  box.innerHTML = `<form id="signinForm" class="authform">
-      <input id="sHandle" spellcheck="false" placeholder="handle or did" autocomplete="username"/>
-      <input id="sPass" type="password" placeholder="app password" autocomplete="current-password"/>
+  box.innerHTML = `<form id="signinForm" class="authform" aria-label="sign in with your PDS">
+      <input id="sHandle" spellcheck="false" aria-label="handle or DID" placeholder="handle or did" autocomplete="username"/>
+      <input id="sPass" type="password" aria-label="app password" placeholder="app password" autocomplete="current-password"/>
       <button class="ghost" type="submit">sign in</button>
-      <span class="autherr" id="authErr"></span>
+      <span class="autherr" id="authErr" role="alert"></span>
     </form>`;
   $("signinForm").onsubmit = async (e) => {
     e.preventDefault();
@@ -264,9 +266,11 @@ function cardHtml(p) {
 async function renderList() {
   const view = $("view");
   view.innerHTML = `
-    <div class="filters"><input id="q" type="search" placeholder="search the local index — titles, abstracts, typst source…" value="${esc(state.query)}"/>
-      ${getSession() ? `<button id="pubShards" class="ghost" title="publish your local index as science.argestes.shard bucket records">publish shards</button><span id="pubStatus" class="pubstatus"></span>` : ""}</div>
-    <div class="status" id="status">${loaded?"":"reading repos…"}</div>
+    <div class="filters"><input id="q" type="search" aria-label="search papers" placeholder="search the local index — titles, abstracts, typst source…" value="${esc(state.query)}"/>
+      ${getSession() ? `<button id="pubShards" class="ghost" title="publish your local index as science.argestes.shard bucket records">publish shards</button><span id="pubStatus" class="pubstatus" role="status" aria-live="polite"></span>` : ""}</div>
+    <div class="status" id="status" role="status" aria-live="polite">${loaded?"":"reading repos…"}</div>
+    <div id="recs"></div>
+    <h2 class="sr-only">papers</h2>
     <div id="cards"></div>`;
   $("q").addEventListener("input", e => { state.query = e.target.value; paint(); schedulePeerFanOut(); });
   if ($("pubShards")) $("pubShards").onclick = doPublish;
@@ -313,6 +317,19 @@ function paint() {
   $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}${crawl}${peer}`;
   $("cards").innerHTML = shown.length ? shown.map(cardHtml).join("")
     : `<div class="empty">no papers${q?" match":""} — <a href="#/repos">browse repos</a></div>`;
+  const recBox = $("recs");
+  if (recBox) {
+    if (!q) {
+      const recs = recommend(eng, papers, 3);
+      recBox.innerHTML = recs.length
+        ? `<div class="recs"><div class="recs-title">recommended for you</div>` + recs.map(({ paper: r, reason, score }) =>
+            `<a class="rec" href="#/paper/${esc(r.did)}/${esc(r.rkey)}">
+               <span class="rec-title">${esc(r.title)}</span>
+               <span class="meta">${esc(r.authors.join(", ") || "anonymous")}${reason ? ` · <span class="chip">${esc(reason)}</span>` : ""}</span>
+             </a>`).join("") + `</div>`
+        : "";
+    } else recBox.innerHTML = "";
+  }
 }
 
 // --- paper (Typst render) ----------------------------------------------------
@@ -332,6 +349,7 @@ async function renderPaper(did, rkey) {
     return;
   }
   await engineReady;
+  noteView(eng, p);            // local-only profile → recommendations
   const verified = p.verified !== undefined ? p.verified : verifyPaper(p);
   const assets = p.assets || {};
   const assetNames = Object.keys(assets);
@@ -458,8 +476,11 @@ async function renderRecord(did, collection, rkey) {
 }
 
 // --- router ------------------------------------------------------------------
+let firstRoute = true;
 function route() {
   const h = location.hash || "#/";
+  if (!firstRoute && $("view")) { try { $("view").focus({ preventScroll: true }); } catch (_) {} }
+  firstRoute = false;
   document.querySelectorAll("nav a").forEach(a=>a.classList.remove("on"));
   const on = k => document.querySelector(`nav a[data-nav="${k}"]`)?.classList.add("on");
   let m;
