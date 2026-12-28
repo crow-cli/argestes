@@ -31,7 +31,7 @@ preprint viewer + client-side search engine on atproto.
 - [x] argestes branding: title, header, tagline, footer; drop the server `/render` dependency (HTML tab) — done 2026-12-28
 - [x] search box powered by the WASM index (replaces JS substring filter), score shown, warm query < 16 ms — done 2026-12-28 (0.50 ms)
 - [x] verified ✓ chip: `getRecord` cid verified via WASM — done 2026-12-28: cards + paper head, tamper fails
-- [x] sign-in with PDS: handle → plc DID doc → PDS → createSession (app password); session in localStorage; sign out — done 2026-12-28, verified in browser with thomas.test
+- [x] sign-in with atproto OAuth: handle (+ typeahead combobox) → PAR → PDS authorize → DPoP session; `@atproto/oauth-client-browser`, client metadata at `/oauth-client-metadata.json`; session summary in localStorage; sign out revokes — done 2026-12-28, verified locally with alice.test against dev PDS
 - [x] after sign-in: own repo view; later publish index shards back to PDS — done 2026-12-28; shard publishing still TODO under Engine
 - [x] dev PDS bar (`localhost:2583`) kept for local development — done 2026-12-28
 - [x] small-screen / keyboard / accessibility pass — done 2026-12-28: skip link, focus-visible, labels, aria-live status, contrast, 390px layout no overflow (playwright)
@@ -42,9 +42,11 @@ preprint viewer + client-side search engine on atproto.
 - [x] `cargo test` for the engine — done 2026-12-28: 11 unit + 2 fixture tests pass
 
 ## Hosting (DEFERRED TO THE END — do not start until local dev is done)
-- [ ] buy argestes.science via Cloudflare Registrar API ($10.18/yr) — **blocked**: CF account has no registrant contact / address book entry; needs real name, street, city, state, zip, country, phone, email (POST /accounts/{id}/registrar/contacts accepts them). Ask user when local dev is done.
-- [x] droplet created 2026-12-28: `argestes-science` id 634827071, 45.55.154.67, nyc3, s-1vcpu-512mb-10gb, ubuntu 24.04, cloud-init installs caddy; firewall `argestes-web` (22 from home IPs, 80/443 world). Idle until launch.
-- [ ] Cloudflare DNS zone for argestes.science; A @ → 45.55.154.67 (proxied), www CNAME; SSL/TLS Full (strict) with origin cert
-- [ ] Caddyfile at /etc/caddy/Caddyfile serving `app/` from /var/www/argestes on 443; deploy script (rsync app/ + reload)
-- [ ] public content story for anonymous visitors (default PDS? seed index records?) — decide after local dev
-- [ ] verify https://argestes.science from the public internet
+- [x] buy argestes.science via Cloudflare Registrar API — done 2026-12-28 ($10.18/yr, expires 2027-12-28, auto-renew)
+- [x] droplet created 2026-12-28: `argestes-science` id 634827071, 45.55.154.67, nyc3, s-1vcpu-1gb, ubuntu 24.04, caddy; firewall `argestes-web` (22 from home IPs, 80/443 world)
+- [x] Cloudflare DNS zone for argestes.science; A @ → 45.55.154.67 (proxied), www CNAME; SSL/TLS Full (strict) with origin cert; browser_cache_ttl 0 — done 2026-12-28
+- [x] Caddyfile at /etc/caddy/Caddyfile serving `app/` from /var/www/argestes on 443; deploy script (rsync app/ + reload + CF purge) — done 2026-12-28
+- [x] public content story for anonymous visitors: static seed snapshot (`app/seed.json` + `scripts/build_seed.py`), client seed mode — done 2026-12-28
+- [x] verify https://argestes.science from the public internet — done 2026-12-28: 5 papers, 2997 terms, search 0.50 ms, console errors []
+- [x] atproto OAuth sign-in (handle typeahead + DPoP session, `/oauth-client-metadata.json`) — done 2026-12-28, verified locally against dev PDS
+- [ ] compile papers to HTML in the browser (Typst WASM HTML export) + `typst watch <did:repo>` live view

@@ -195,13 +195,15 @@ Credentials are written to `pds/accounts.json` (gitignored).
 
 ## Status (2026-12-28)
 
-Local-dev sprint complete: WASM engine (CID/DAG-CBOR/CAR/MST proofs/BM25/AKXS1
-shards), thin client with verified reads + local search, PDS sign-in,
+Live at <https://argestes.science>. WASM engine (CID/DAG-CBOR/CAR/MST proofs/BM25/AKXS1
+shards), thin client with verified reads + local search, atproto OAuth sign-in
+(handle typeahead, DPoP session, client metadata at `/oauth-client-metadata.json`),
 IndexedDB warm start + `getRepo?since` delta crawl, shard publishing + peer
-fan-out with proofs and reputation, local recommendations, a11y pass. See
-`PLAN.md` for the ticked checklist and `docs/architecture.md` §11 for what is
-actually built and the honest gaps. Hosting (`PLAN.md` Phase 6) is pending the
-domain registrant details.
+fan-out with proofs and reputation, local recommendations, a11y pass.
+Anonymous visitors get a static seed snapshot (`app/seed.json`, built by
+`scripts/build_seed.py`). See `PLAN.md` for the ticked checklist and
+`docs/architecture.md` §11 for what is actually built and the honest gaps.
 
 Deploy the static client to the droplet: `bash scripts/deploy.sh` (rsyncs
-`app/` → `/var/www/argestes`, installs `deploy/Caddyfile`, reloads Caddy).
+`app/` → `/var/www/argestes`, installs `deploy/Caddyfile`, reloads Caddy, and
+purges the Cloudflare cache when `CF_ZONE_ID`/`CF_API_EMAIL`/`CF_API_KEY` are set).

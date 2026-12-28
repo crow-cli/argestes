@@ -1,0 +1,19 @@
+{
+  "client_id": "https://argestes.science/oauth-client-metadata.json",
+  "client_name": "argestes",
+  "client_uri": "https://argestes.science",
+  "redirect_uris": [
+    "https://argestes.science/"
+  ],
+  "scope": "atproto transition:generic",
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "application_type": "web",
+  "dpop_bound_access_tokens": true
+}

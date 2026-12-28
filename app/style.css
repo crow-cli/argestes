@@ -69,6 +69,13 @@ button.ghost:hover { border-color: var(--accent); color: var(--accent); }
 .auth { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: -0.75rem 0 1.75rem; font-size: 0.85rem; }
 .authform { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .auth input { font-family: var(--mono); font-size: 0.8rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); width: 11.5rem; }
+.auth .combo { position: relative; }
+.auth .combo input { width: 17rem; }
+.suggest { position: absolute; top: calc(100% + 3px); left: 0; z-index: 20; margin: 0; padding: 0.2rem; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(26, 29, 33, 0.12); max-height: 15rem; overflow-y: auto; min-width: 100%; width: max-content; max-width: min(22rem, 90vw); }
+.suggest-item { display: flex; flex-direction: column; gap: 0.05rem; padding: 0.35rem 0.5rem; border-radius: 6px; cursor: pointer; }
+.suggest-item:hover, .suggest-item[aria-selected="true"] { background: var(--accent-soft); }
+.suggest-item .sh { font-family: var(--mono); font-size: 0.78rem; color: var(--ink); overflow-wrap: anywhere; }
+.suggest-item .sd { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session { color: var(--muted); }
 .autherr { color: #b91c1c; font-size: 0.8rem; }
 .ghost-link { border: 1px solid var(--line); padding: 0.4rem 0.9rem; border-radius: 6px; color: var(--ink); }
@@ -90,6 +97,9 @@ a, button { -webkit-tap-highlight-color: transparent; }
   header h1 { font-size: 1.9rem; }
   .pdsbar { flex-wrap: wrap; }
   .pdsbar input { max-width: none; width: 100%; }
+  .auth .combo { flex: 1 1 100%; }
+  .auth .combo input { width: 100%; }
+  .suggest { max-width: 100%; }
   .paper-head h2 { font-size: 1.35rem; }
   .card { padding: 0.85rem 0.95rem; }
   .card h3 { font-size: 1.1rem; }

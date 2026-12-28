@@ -3,12 +3,15 @@
 // server only hands out the page.
 import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
          listRecords, getRecord, getProofCar, getRepoCar, resolveIdentity, toPaper,
-         fetchAsset, resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
+         fetchAsset, getSession, clearSession } from "./lib/pds.js";
 import * as store from "./lib/store.js";
 import { publishShards, discoverPeers, peerSearch, verifyHit, bumpPeer } from "./lib/shards.js";
 import { noteView, recommend } from "./lib/recommend.js";
 import { renderTypst } from "./lib/typst.js";
 import { engine } from "./lib/engine.js";
+import { loadSeed } from "./lib/seed.js";
+import { initOAuth, signIn as oauthSignIn, signOut as oauthSignOut, oauthAvailable } from "./lib/oauth.js";
+import { attachHandleSuggest } from "./lib/handle-suggest.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -20,6 +23,7 @@ let eng = null;         // argestes-core wasm module
 let index = null;       // WASM SearchIndex
 let indexMs = 0;
 const state = { query: "", crawl: "", peers: "" };
+let seedBlobs = null;   // cid → bytes from app/seed.json (seed mode only)
 let crawlEpoch = 0;     // bumps when the configured PDS changes
 let refreshing = null;
 let lastRefresh = 0;
@@ -67,8 +71,26 @@ function upsertPapers(more) {
   return true;
 }
 
+// No PDS configured (the public https site): load the static seed snapshot
+// built by scripts/build_seed.py. No network beyond this file; records are
+// still CID-verified in WASM and its asset blobs come inline.
+async function hydrateSeed() {
+  try {
+    const seed = await loadSeed();
+    papers = seed.papers.sort((a, b) => b.createdAt - a.createdAt);
+    seedBlobs = seed.blobs;
+    buildIndex();
+    loaded = true;
+    state.crawl = "static seed snapshot (no PDS configured)";
+  } catch (e) {
+    loaded = true;
+    state.crawl = "seed unavailable: " + (e.message || e);
+  }
+}
+
 async function hydrate() {
   await engineReady;
+  if (!pdsBase()) { await hydrateSeed(); return; }
   try {
     const cached = await store.getPapersForPds(pdsBase());
     if (cached.length) {
@@ -83,6 +105,7 @@ async function hydrate() {
 async function doRefresh() {
   if (!eng) return;
   const pds = pdsBase();
+  if (!pds) return;      // seed mode: nothing to crawl
   const epoch = crawlEpoch;
   const t0 = performance.now();
   const repos = await listRepos();
@@ -130,6 +153,7 @@ function refreshAll() {
 
 // --- shard publish + peer fan-out (M4) ---------------------------------------
 async function doPublish() {
+  await oauthReady;
   const s = getSession();
   const out = $("pubStatus");
   if (!s || !eng || !out) return;
@@ -153,7 +177,7 @@ async function doPublish() {
 async function peerFanOut(q) {
   const seq = ++peerSeq;
   const query = q.trim();
-  if (!eng || !query) { state.peers = ""; return; }
+  if (!eng || !query || !pdsBase()) { state.peers = ""; return; }   // no PDS → no peer discovery
   const epoch = crawlEpoch;
   const peers = await discoverPeers(getSession()?.did);
   if (!peers.length || seq !== peerSeq) return;
@@ -200,6 +224,7 @@ function schedulePeerFanOut() {
 // --- PDS config bar ----------------------------------------------------------
 function renderConfig() {
   $("pdsUrl").value = pdsBase();
+  $("pdsUrl").placeholder = pdsBase() ? "http://localhost:2583" : "seed snapshot — enter a PDS to connect";
   $("pdsForm").onsubmit = (e) => {
     e.preventDefault();
     setPdsBase($("pdsUrl").value.trim());
@@ -208,7 +233,9 @@ function renderConfig() {
   };
 }
 
-// --- sign-in (client-side; session stays in this browser) ---------------------
+// --- sign-in (atproto OAuth: handle → your PDS; tokens stay in this browser) --
+let oauthInitError = "";
+
 function renderAuth() {
   const box = $("auth");
   if (!box) return;
@@ -217,32 +244,45 @@ function renderAuth() {
     box.innerHTML = `<span class="session">signed in as <strong>@${esc(s.handle || s.did)}</strong></span>
       <a class="ghost-link" href="#/repo/${esc(s.did)}">my repo</a>
       <button class="ghost" id="signout">sign out</button>`;
-    $("signout").onclick = () => { clearSession(); renderAuth(); };
-    return;
-  }
-  box.innerHTML = `<form id="signinForm" class="authform" aria-label="sign in with your PDS">
-      <input id="sHandle" spellcheck="false" aria-label="handle or DID" placeholder="handle or did" autocomplete="username"/>
-      <input id="sPass" type="password" aria-label="app password" placeholder="app password" autocomplete="current-password"/>
-      <button class="ghost" type="submit">sign in</button>
-      <span class="autherr" id="authErr" role="alert"></span>
-    </form>`;
-  $("signinForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const h = $("sHandle").value.trim(), pw = $("sPass").value;
-    const err = $("authErr");
-    err.textContent = "";
-    try {
-      const id = await resolveHandle(h);
-      const sess = await createSession(id, pw);
-      setPdsBase(sess.pds);
-      crawlEpoch++; lastRefresh = 0; papers = []; loaded = false; index = null; state.query = ""; state.crawl = ""; state.peers = "";
-      $("pdsUrl").value = pdsBase();
+    $("signout").onclick = async () => {
+      $("signout").disabled = true;
+      try { await oauthSignOut(s.did); } catch (e) { console.warn("argestes: sign out", e); }
       renderAuth();
       route();
+    };
+    return;
+  }
+  if (!oauthAvailable()) {
+    box.innerHTML = `<span class="session">sign-in needs https or <code>http://127.0.0.1</code></span>`;
+    return;
+  }
+  box.innerHTML = `<form id="signinForm" class="authform" aria-label="sign in with your atproto handle">
+      <div class="combo">
+        <input id="sHandle" spellcheck="false" autocapitalize="none" autocomplete="username"
+          role="combobox" aria-label="atproto handle" aria-autocomplete="list" aria-expanded="false"
+          aria-controls="sHandleList" placeholder="@handle — e.g. advanced-eschatonics.com"/>
+        <ul id="sHandleList" class="suggest" role="listbox" aria-label="matching atproto accounts" hidden></ul>
+      </div>
+      <button class="ghost" type="submit" id="sSignin">sign in</button>
+      <span class="autherr" id="authErr" role="alert"></span>
+    </form>`;
+  attachHandleSuggest($("sHandle"), $("sHandleList"), { onPick: () => $("signinForm").requestSubmit() });
+  $("signinForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const h = $("sHandle").value.trim().replace(/^@/, "");
+    const err = $("authErr");
+    err.textContent = "";
+    if (!h) { $("sHandle").focus(); return; }
+    const btn = $("sSignin");
+    btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.textContent = "signing in…";
+    try {
+      await oauthSignIn(h);
     } catch (ex) {
       err.textContent = String(ex.message || ex);
+      btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = "sign in";
     }
   };
+  if (oauthInitError) $("authErr").textContent = oauthInitError;
 }
 
 // --- papers list (searched through the WASM index) ---------------------------
@@ -314,7 +354,8 @@ function paint() {
   const idx = index ? ` · ${index.doc_count()} docs, ${index.term_count()} terms (indexed in ${indexMs.toFixed(0)} ms)` : "";
   const crawl = state.crawl ? ` · ${state.crawl}` : "";
   const peer = state.peers ? ` · ${state.peers}` : "";
-  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}${crawl}${peer}`;
+  const where = pdsBase() ? `on ${pdsBase()}` : "from the static seed snapshot";
+  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} ${where}${idx}${matchInfo}${crawl}${peer}`;
   $("cards").innerHTML = shown.length ? shown.map(cardHtml).join("")
     : `<div class="empty">no papers${q?" match":""} — <a href="#/repos">browse repos</a></div>`;
   const recBox = $("recs");
@@ -339,6 +380,7 @@ async function renderPaper(did, rkey) {
   let p = papers.find(x => x.did===did && x.rkey===rkey);
   try {
     if (!p) {
+      if (!pdsBase()) throw new Error("not in the seed snapshot — connect a PDS for live records");
       const id = await resolveIdentity(did);
       const rec = await getRecord(did, COLLECTION, rkey);
       p = toPaper(id, rec.uri, rec.value, rec.cid);
@@ -357,7 +399,14 @@ async function renderPaper(did, rkey) {
   const filesPromise = (async () => {
     const out = {}, failed = [];
     for (const name of assetNames) {
-      try { out[name] = await fetchAsset(p.did, assets[name]); }
+      try {
+        const a = assets[name];
+        if (!pdsBase() && a.kind === "blob" && seedBlobs && seedBlobs.has(a.cid)) {
+          const bytes = seedBlobs.get(a.cid);
+          if (eng && !eng.verify_raw_cid(bytes, a.cid)) throw new Error("blob cid mismatch");
+          out[name] = bytes;
+        } else out[name] = await fetchAsset(p.did, a);
+      }
       catch (e) { failed.push(`${name} (${e.message || e})`); }
     }
     if (failed.length) throw new Error("asset fetch failed: " + failed.join("; "));
@@ -400,7 +449,7 @@ async function renderPaper(did, rkey) {
   $("tabSource").onclick=()=>show("source");
   $("tabJson").onclick=()=>show("json");
   // MST inclusion proof: sync.getRecord CAR -> verified against the commit root.
-  if (eng && p.cid) {
+  if (eng && p.cid && pdsBase()) {
     (async () => {
       const box = $("proofbox");
       try {
@@ -426,6 +475,10 @@ async function renderPaper(did, rkey) {
 // --- repo browser ------------------------------------------------------------
 async function renderRepos() {
   const view = $("view");
+  if (!pdsBase()) {
+    view.innerHTML = `<div class="status">no PDS configured — the public site serves a static seed snapshot. connect a PDS above to browse its repos.</div>`;
+    return;
+  }
   view.innerHTML = `<div class="status">listing repos…</div><div id="repos"></div>`;
   let repos;
   try { repos = await listRepos(); }
@@ -439,6 +492,10 @@ async function renderRepos() {
 
 async function renderRepo(did) {
   const view = $("view");
+  if (!pdsBase()) {
+    view.innerHTML = `<div class="status">no PDS configured — connect a PDS above to browse repos.</div><p><a href="#/">← papers</a></p>`;
+    return;
+  }
   view.innerHTML = `<div class="status">describing repo…</div>`;
   let desc;
   try { desc = await describeRepo(did); }
@@ -463,6 +520,10 @@ async function renderRepo(did) {
 
 async function renderRecord(did, collection, rkey) {
   const view = $("view");
+  if (!pdsBase()) {
+    view.innerHTML = `<div class="status">no PDS configured — connect a PDS above to read live records.</div><p><a href="#/">← papers</a></p>`;
+    return;
+  }
   view.innerHTML = `<div class="status">fetching record…</div>`;
   try {
     const rec = await getRecord(did, collection, rkey);
@@ -494,3 +555,22 @@ window.addEventListener("hashchange", route);
 renderConfig();
 renderAuth();
 route();
+
+// atproto OAuth: restore an existing session, or finish a redirect callback.
+const hadSummary = !!getSession();
+const oauthReady = initOAuth()
+  .then((res) => {
+    if (!res) {
+      if (hadSummary) { clearSession(); renderAuth(); }
+      return;
+    }
+    renderAuth();
+    if (res.callback) route();     // the list was rendered before the session existed
+  })
+  .catch((e) => {
+    if (String(e.message || e).includes("Redirecting to loopback")) return;   // fixLocation is navigating
+    console.warn("argestes: oauth init failed", e);
+    oauthInitError = String(e.message || e);
+    clearSession();
+    renderAuth();
+  });

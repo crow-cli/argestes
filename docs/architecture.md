@@ -294,8 +294,8 @@ set union by AT-URI keeping the newer record CID.
   browser cannot read them; document as a requirement or use a gateway, which
   reintroduces a server). Storage quotas: evict derived state, keep blocks by
   CID reuse. Background tabs are throttled: service worker/periodic sync helps
-  only for installed PWAs. Write auth is atproto OAuth (DPoP) in production;
-  dev uses app-password sessions.
+  only for installed PWAs. Write auth is atproto OAuth (DPoP) in production and
+  against the dev PDS (loopback client id).
 - **Bucket collisions.** A bucket holds multiple terms; shard decode is
   `O(bucket size)`, not O(1) per term. B=256 keeps shards ≈100 KB–1 MB; tune B
   after measuring.
@@ -360,8 +360,10 @@ What is actually built and tested (vs. the milestones in §9):
   from the dev PDS.
 - **Client** (`app/`, static, no server logic): papers list + WASM search,
   verified ✓ chips (`verify_record_cid`), `mst proof ✓` via `getProofCar` +
-  `verify_inclusion_proof`, sign-in (`createSession`, session in localStorage),
-  repo/record browser, Typst render via typst.ts.
+  `verify_inclusion_proof`, atproto OAuth sign-in (`@atproto/oauth-client-browser`,
+  handle typeahead, DPoP session; `oauth-client-metadata.json` or loopback client id),
+  repo/record browser, Typst render via typst.ts; on https it runs in seed mode
+  (static `seed.json`) with no PDS.
 - **Local store** (`app/lib/store.js`, IndexedDB db `argestes` v2): `papers`
   (keyed AT-URI, with cid + raw value + pds), `repos` (`{did, rev, root, pds,
   lastCheck}`), `peers` (reputation + absence memo), `shards` (verified AKXS1

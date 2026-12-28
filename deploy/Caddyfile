@@ -1,11 +1,26 @@
 # argestes — static thin client, served by Caddy from /var/www/argestes.
-# (When DNS for argestes.science points at this droplet, add a site block
-#  `argestes.science, www.argestes.science { ... }` and Caddy will get
-#  certificates automatically — see PLAN 6.2.)
+#
+# argestes.science goes through Cloudflare's proxy (zone SSL/TLS mode: Full
+# strict); the origin presents a Cloudflare Origin CA certificate installed at
+# /etc/caddy/certs/{origin.pem,origin.key} (NOT in git — installed on the host).
+argestes.science, www.argestes.science {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+	root * /var/www/argestes
+	file_server
+	encode zstd gzip
+	# Static files change with every deploy, and Cloudflare caches .js by
+	# extension (4 h) when the origin sends no Cache-Control. Revalidate
+	# against the ETag instead: no stale app.js/lib after a deploy.
+	header Cache-Control "no-cache"
+}
+
+# plain HTTP by IP (health checks / pre-DNS)
 :80 {
 	root * /var/www/argestes
 	file_server
 	encode zstd gzip
-	header /engine/* Cache-Control "public, max-age=3600"
-	header /lib/* Cache-Control "public, max-age=600"
+	# Static files change with every deploy, and Cloudflare caches .js by
+	# extension (4 h) when the origin sends no Cache-Control. Revalidate
+	# against the ETag instead: no stale app.js/lib after a deploy.
+	header Cache-Control "no-cache"
 }

@@ -1,7 +1,7 @@
 // pds.js — talk to a PDS. Local-first: discovery via the configured PDS's
 // sync.listRepos; identity via plc.directory with a fallback to the configured
-// PDS so it keeps working offline; sign-in via com.atproto.server.createSession
-// (the session lives only in this browser's localStorage).
+// PDS so it keeps working offline; sign-in via atproto OAuth (lib/oauth.js):
+// a session summary lives in localStorage, the DPoP-bound tokens in IndexedDB.
 // Collections. The paper collection is bisks.net's namespace (protoxiv) — we
 // read/write it for interop. argestes' own records live under argestes.science.
 export const NSID = {
@@ -13,17 +13,23 @@ export const NSID = {
 export const COLLECTION = NSID.paper;
 const PLC = "https://plc.directory";
 
-// Default PDS follows the page host so the viewer works off-box (0.0.0.0 serve).
+// Default PDS follows the page host so the viewer works off-box (0.0.0.0
+// serve). On an https page there is no reachable default: the public site is
+// static (no PDS on the box), so "" selects the bundled seed snapshot
+// (lib/seed.js) instead of mounting a mixed-content http:// request.
 export function pdsBase() {
-  const def = `http://${location.hostname}:2583`;
+  const def = location.protocol === "https:" ? "" : `http://${location.hostname}:2583`;
   return (localStorage.getItem("argestes:pds") || def).replace(/\/$/, "");
 }
 // DID docs from the dev PDS point at localhost; rewrite to the page host when
-// viewing from another machine.
+// viewing from another machine on http. On https that dev PDS is unreachable
+// (mixed content), so localize yields "" and callers fail without a request.
 function localize(url) {
+  const dev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.exec(url);
+  if (!dev) return url;
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") return url;
-  return url.replace(/^(https?:\/\/)localhost(:\d+)?/, `$1${location.hostname}$2`)
-            .replace(/^(https?:\/\/)127\.0\.0\.1(:\d+)?/, `$1${location.hostname}$2`);
+  if (location.protocol === "https:") return "";
+  return url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?/, `$1${location.hostname}$3`);
 }
 export function setPdsBase(u) { localStorage.setItem("argestes:pds", u.replace(/\/$/, "")); }
 
@@ -116,11 +122,18 @@ export async function getProofCar(did, collection, rkey) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-// --- authenticated writes (sign-in session) ---------------------------------
+// --- authenticated writes (OAuth session) ------------------------------------
+// The session's fetchHandler signs with a DPoP-bound token and resolves paths
+// against the token audience (the user's PDS), refreshing the token as needed.
+async function authFetch(session, path, init) {
+  if (typeof session?.fetchHandler !== "function") throw new Error("session expired — sign in again");
+  return session.fetchHandler(path, init);
+}
+
 export async function uploadBlob(session, bytes, mimeType) {
-  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.uploadBlob`, {
+  const res = await authFetch(session, "/xrpc/com.atproto.repo.uploadBlob", {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": mimeType },
+    headers: { "Content-Type": mimeType },
     body: bytes,
   });
   if (!res.ok) throw new Error(`uploadBlob ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`);
@@ -128,9 +141,9 @@ export async function uploadBlob(session, bytes, mimeType) {
 }
 
 export async function putRecord(session, collection, rkey, record) {
-  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.putRecord`, {
+  const res = await authFetch(session, "/xrpc/com.atproto.repo.putRecord", {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ repo: session.did, collection, rkey, record }),
   });
   if (!res.ok) throw new Error(`putRecord ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`);
@@ -138,9 +151,9 @@ export async function putRecord(session, collection, rkey, record) {
 }
 
 export async function deleteRecord(session, collection, rkey) {
-  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.deleteRecord`, {
+  const res = await authFetch(session, "/xrpc/com.atproto.repo.deleteRecord", {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ repo: session.did, collection, rkey }),
   });
   if (!res.ok) throw new Error(`deleteRecord ${res.status}`);
@@ -223,44 +236,38 @@ export async function listPapers(onProgress) {
   return papers.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-// --- sign-in with a PDS (app password) ---------------------------------------
+// --- session (atproto OAuth; see lib/oauth.js) --------------------------------
 const SESSION_KEY = "argestes:session";
+let liveSession = null;   // OAuth-backed session, with fetchHandler (in memory only)
 
 export function getSession() {
+  if (liveSession) return liveSession;
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
   catch (_) { return null; }
 }
-export function clearSession() { localStorage.removeItem(SESSION_KEY); }
+// Summary survives reloads so the UI can paint signed-in before OAuth init
+// restores the real session from IndexedDB.
+export function setSession(sess) {
+  liveSession = sess;
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ did: sess.did, handle: sess.handle || sess.did, pds: sess.pds || "" }));
+  } catch (_) {}
+}
+export function clearSession() {
+  liveSession = null;
+  try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+}
 
 // Resolve a handle to {did, pds, handle}: ask the configured PDS, then the
 // public AppView, then fall back to treating the input as a DID.
 export async function resolveHandle(handleOrDid) {
   const h = String(handleOrDid || "").trim().replace(/^@/, "");
   if (h.startsWith("did:")) return resolveIdentity(h);
-  for (const base of [pdsBase(), "https://public.api.bsky.app"]) {
+  for (const base of [pdsBase(), "https://public.api.bsky.app"].filter(Boolean)) {
     try {
       const d = await getJson(`${base}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(h)}`);
       if (d && d.did) return resolveIdentity(d.did);
     } catch (_) { /* try next */ }
   }
   throw new Error(`cannot resolve handle: ${h}`);
-}
-
-// com.atproto.server.createSession on the identity's PDS. The session (JWTs)
-// stays in this browser's localStorage — argestes has no server.
-export async function createSession(identity, password) {
-  const pds = identity.pds || pdsBase();
-  const res = await fetch(`${pds}/xrpc/com.atproto.server.createSession`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: identity.handle || identity.did, password }),
-  });
-  if (!res.ok) {
-    const t = await res.text().catch(() => "");
-    throw new Error(`sign in failed (${res.status}) ${t.slice(0, 120)}`);
-  }
-  const d = await res.json();
-  const sess = { did: d.did, handle: d.handle || identity.handle || d.did, accessJwt: d.accessJwt, refreshJwt: d.refreshJwt, pds };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
-  return sess;
 }

@@ -73,9 +73,19 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
   - **verify**: playwright 390×844 screenshot no horizontal overflow; keyboard tab reaches search → first card; console clean. — done 2026-12-28: 390×844 list + paper `scrollWidth == innerWidth`; first Tab = skip link visible; tab order skip→header→nav→PDS→sign-in→search→cards; `#status` role=status aria-live=polite, `#q` labelled; contrast fixes for `.uri`/`.note`; console errors []. Screenshots /tmp/argestes/{mobile,mobile-paper,recs}.png.
 
 ## Phase 6 — HOSTING (do at the END, after local dev; see TODO.md)
-- [ ] **6.1** Cloudflare Registrar: create registrant contact (BLOCKED: needs user's real name/street/city/state/zip/country/phone/email — ask user), buy `argestes.science` ($10.18/yr), auto-renew.
-- [ ] **6.2** DNS zone + A @ → 45.55.154.67 (proxied) + www CNAME; SSL/TLS Full (strict) with a Cloudflare origin cert (or Caddy ACME).
-- [ ] **6.3** Droplet `argestes-science` (45.55.154.67, already created, caddy installed by cloud-init): Caddyfile serving `/var/www/argestes`; deploy script rsyncs `app/` and reloads caddy.
-  - partial 2026-12-28: `scripts/deploy.sh` + `deploy/Caddyfile` written and run — `http://45.55.154.67/` serves the app (200, wasm 428 KB, console errors []); 443/domain block comes with 6.2. Anonymous visitors get 0 papers (default PDS unreachable) → 6.4.
-- [ ] **6.4** Decide anonymous-visitor content story (default PDS / seed index records).
-- [ ] **6.5** Verify `https://argestes.science` from the public internet (DNS, cert, page, browser console clean); commit + report.
+- [x] **6.1** Cloudflare Registrar: registrant contact created, `argestes.science` registered 2026-12-28 ($10.18/yr, expires 2027-12-28, auto-renew).
+- [x] **6.2** DNS zone `4bc59214ebc45dc46494666676844b2a` active; A @ → 45.55.154.67 (proxied) + www CNAME; SSL/TLS Full (strict), always_use_https, min_tls 1.2, browser_cache_ttl 0; Cloudflare Origin CA cert on the droplet (`/etc/caddy/certs/origin.{pem,key}`).
+- [x] **6.3** Droplet `argestes-science` (45.55.154.67, nyc3, s-1vcpu-1gb, ubuntu 24.04, firewall `argestes-web`): Caddy v2.11.9 active, `deploy/Caddyfile` (origin cert, root `/var/www/argestes`, zstd/gzip, `Cache-Control: no-cache`), `scripts/deploy.sh` rsyncs `app/` + reloads caddy + optional CF purge.
+  - verify: `https://argestes.science/` served from the droplet; page loads 200, wasm 428 KB.
+- [x] **6.4** Anonymous-visitor content story: static seed snapshot — `scripts/build_seed.py` → `app/seed.json` (5 papers + 3 asset blobs, probes excluded) + `app/lib/seed.js`; client runs in seed mode when no PDS (`https`), assets from seed blobs verified by `verify_raw_cid`.
+  - verify: public page shows 5 papers, 2997 terms, search merkle 0.50 ms, Hop Search renders, Figures-as-Blobs 3 assets, console errors [].
+- [x] **6.5** Verify `https://argestes.science` from the public internet — done 2026-12-28: DNS/cert OK, page 5 papers, console clean (only typst.ts esm.sh deprecation warnings + CF beacon).
+
+## Phase 7 — atproto OAuth sign-in + in-browser Typst→HTML export
+- [x] **7.1** atproto OAuth sign-in (no app passwords): `@atproto/oauth-client-browser` via esm.sh importmap, client metadata document at `/oauth-client-metadata.json` (https) or loopback client id (`http://localhost?scope=…`), handle typeahead combobox (`app.bsky.actor.searchActorsTypeahead`, ARIA 1.2), DPoP-bound session (`session.fetchHandler`), sign out revokes.
+  - **verify**: playwright local flow against dev PDS (alice.test) completes PAR → authorize → consent → redirect; session persists reload; publish shards through DPoP session (256 records); sign out clears; typeahead narrows `advanced-esch` → `@advanced-eschatonics.com`, Esc closes. — done 2026-12-28.
+  - **verify (public)**: `https://argestes.science/oauth-client-metadata.json` 200 JSON; sign-in form present; typeahead works from https origin.
+- [ ] **7.2** Compile every submitted paper to HTML in the browser (Typst → semantic HTML + MathML via WASM): pick the engine (typst-wasm@1.0.0 has native `format:"html"`; typst.ts 0.7/0.8 and upstream PR #894 do not), vendor engine + fonts locally under `app/vendor/`, feed assets from record blobs, compile in a web worker (JSPI where available).
+  - **verify**: hop-search gives `<math>` MathML; figures-as-blobs renders its 3 assets; diagnostics surfaced; console clean.
+- [ ] **7.3** `typst watch <did:repo>` live view: poll repo head (`getLatestCommit`), recompile changed papers in-browser, swap the rendered DOM; no page reload.
+  - **verify**: publish a new record from another session → watch view updates within one poll interval.
