@@ -68,6 +68,16 @@ Notes: the dev PDS `blobUploadLimit` is 5 MiB per blob (larger figures can be
 hosted externally via `url`, at the cost of self-containment); the `url` form
 is fetched by the reader's browser, so that host must allow CORS.
 
+## Distributed search (design)
+
+`docs/architecture.md` is the working design for the client that is both the
+viewer and the crawler: verified reads from MST proofs
+(`com.atproto.sync.getRecord`), delta sync with `sync.getRepo?since=rev`,
+bucket-keyed index shards published as records in peers' own PDSes, and a
+budgeted WASM "game-engine" tick loop that crawls, verifies, indexes, scores
+and publishes. It records the measured protocol numbers, the threat model, the
+milestones and the open decisions.
+
 ## What is built and verified
 
 - Local PDS (`ghcr.io/bluesky-social/pds`) in Docker, dev mode, `.test` handles.
