@@ -1,8 +1,20 @@
-# argestes — static thin client, served by Caddy from /var/www/argestes.
+# argestes — static thin client + our own atproto PDS (cocoon).
 #
 # argestes.science goes through Cloudflare's proxy (zone SSL/TLS mode: Full
 # strict); the origin presents a Cloudflare Origin CA certificate installed at
 # /etc/caddy/certs/{origin.pem,origin.key} (NOT in git — installed on the host).
+#
+# pds.argestes.science is DNS-only (atproto clients talk to it directly, no
+# Cloudflare proxy in front of XRPC), so Caddy gets a real Let's Encrypt cert
+# via on-demand TLS. The same rule serves handles like crow.argestes.science:
+# cocoon's /tls-check approves the PDS hostname itself and any existing handle
+# on our handle domain.
+{
+	on_demand_tls {
+		ask http://127.0.0.1:8080/tls-check
+	}
+}
+
 argestes.science, www.argestes.science {
 	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
 	root * /var/www/argestes
@@ -12,6 +24,14 @@ argestes.science, www.argestes.science {
 	# extension (4 h) when the origin sends no Cache-Control. Revalidate
 	# against the ETag instead: no stale app.js/lib after a deploy.
 	header Cache-Control "no-cache"
+}
+
+pds.argestes.science, *.argestes.science {
+	tls {
+		on_demand
+	}
+	reverse_proxy 127.0.0.1:8080
+	encode zstd gzip
 }
 
 # plain HTTP by IP (health checks / pre-DNS)

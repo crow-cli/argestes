@@ -1,7 +1,7 @@
 // app.js — argestes thin client: a hash-routed viewer over a PDS with a local
 // WASM search index and CID verification. Everything is client-side; the
 // server only hands out the page.
-import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
+import { COLLECTION, pdsBase, listRepos, describeRepo,
          listRecords, getRecord, getProofCar, getRepoCar, getLatestCommit, resolveIdentity, toPaper,
          fetchAsset, getSession, clearSession } from "./lib/pds.js";
 import * as store from "./lib/store.js";
@@ -220,18 +220,6 @@ function schedulePeerFanOut() {
   const q = state.query.trim();
   if (!q) { peerSeq++; state.peers = ""; return; }
   peerTimer = setTimeout(() => { peerFanOut(q); }, 220);
-}
-
-// --- PDS config bar ----------------------------------------------------------
-function renderConfig() {
-  $("pdsUrl").value = pdsBase();
-  $("pdsUrl").placeholder = pdsBase() ? "http://localhost:2583" : "seed snapshot — enter a PDS to connect";
-  $("pdsForm").onsubmit = (e) => {
-    e.preventDefault();
-    setPdsBase($("pdsUrl").value.trim());
-    crawlEpoch++; lastRefresh = 0; papers = []; loaded = false; index = null; state.query = ""; state.crawl = ""; state.peers = "";
-    route();
-  };
 }
 
 // --- sign-in (atproto OAuth: handle → your PDS; tokens stay in this browser) --
@@ -708,7 +696,6 @@ function route() {
   on("papers"); return renderList();
 }
 window.addEventListener("hashchange", route);
-renderConfig();
 renderAuth();
 route();
 
