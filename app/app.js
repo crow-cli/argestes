@@ -2,12 +2,13 @@
 // WASM search index and CID verification. Everything is client-side; the
 // server only hands out the page.
 import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
-         listRecords, getRecord, getProofCar, getRepoCar, resolveIdentity, toPaper,
+         listRecords, getRecord, getProofCar, getRepoCar, getLatestCommit, resolveIdentity, toPaper,
          fetchAsset, getSession, clearSession } from "./lib/pds.js";
 import * as store from "./lib/store.js";
 import { publishShards, discoverPeers, peerSearch, verifyHit, bumpPeer } from "./lib/shards.js";
 import { noteView, recommend } from "./lib/recommend.js";
 import { renderTypst } from "./lib/typst.js";
+import { compileHtml, mountHtml, htmlExportSupported } from "./lib/html-render.js";
 import { engine } from "./lib/engine.js";
 import { loadSeed } from "./lib/seed.js";
 import { initOAuth, signIn as oauthSignIn, signOut as oauthSignOut, oauthAvailable } from "./lib/oauth.js";
@@ -374,6 +375,23 @@ function paint() {
 }
 
 // --- paper (Typst render) ----------------------------------------------------
+// Resolve the record's asset map to bytes: seed blobs in seed mode (cid-checked),
+// otherwise blobs from the author's PDS / external URLs.
+async function fetchPaperFiles(p) {
+  const out = {}, failed = [];
+  for (const [name, a] of Object.entries(p.assets || {})) {
+    try {
+      if (!pdsBase() && a.kind === "blob" && seedBlobs && seedBlobs.has(a.cid)) {
+        const bytes = seedBlobs.get(a.cid);
+        if (eng && !eng.verify_raw_cid(bytes, a.cid)) throw new Error("blob cid mismatch");
+        out[name] = bytes;
+      } else out[name] = await fetchAsset(p.did, a);
+    } catch (e) { failed.push(`${name} (${e.message || e})`); }
+  }
+  if (failed.length) throw new Error("asset fetch failed: " + failed.join("; "));
+  return out;
+}
+
 async function renderPaper(did, rkey) {
   const view = $("view");
   view.innerHTML = `<div class="status">compiling Typst…</div>`;
@@ -395,23 +413,8 @@ async function renderPaper(did, rkey) {
   const verified = p.verified !== undefined ? p.verified : verifyPaper(p);
   const assets = p.assets || {};
   const assetNames = Object.keys(assets);
-  // Fetch every asset once; the SVG tab needs them all mounted.
-  const filesPromise = (async () => {
-    const out = {}, failed = [];
-    for (const name of assetNames) {
-      try {
-        const a = assets[name];
-        if (!pdsBase() && a.kind === "blob" && seedBlobs && seedBlobs.has(a.cid)) {
-          const bytes = seedBlobs.get(a.cid);
-          if (eng && !eng.verify_raw_cid(bytes, a.cid)) throw new Error("blob cid mismatch");
-          out[name] = bytes;
-        } else out[name] = await fetchAsset(p.did, a);
-      }
-      catch (e) { failed.push(`${name} (${e.message || e})`); }
-    }
-    if (failed.length) throw new Error("asset fetch failed: " + failed.join("; "));
-    return out;
-  })();
+  // Fetch every asset once; both renderers mount them in their VFS.
+  const filesPromise = fetchPaperFiles(p);
   filesPromise.catch(() => {}); // surfaced by the render tab
   const verifyChip = verified === true
     ? `<span class="chip ok" title="cid ${esc(p.cid || "")} · record bytes hash to this cid">verified ✓</span>`
@@ -426,9 +429,11 @@ async function renderPaper(did, rkey) {
         <span id="proofbox"></span>
         ${assetNames.length?`<span class="chip">${assetNames.length} asset${assetNames.length===1?"":"s"}</span>`:""}</div>
       <div class="uri">${esc(p.uri)}</div>
-      <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
+      <div class="tabs"><button id="tabHtml" class="on">html</button><button id="tabRender">svg</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
     </div>
-    <div id="render" class="render"><div class="status">compiling Typst…</div></div>
+    <div id="diag"></div>
+    <div id="html" class="render"><div class="status">compiling Typst → HTML…</div></div>
+    <div id="render" class="render hidden"></div>
     <pre id="source" class="block hidden"></pre>
     <pre id="json" class="block hidden"></pre>`;
   $("source").textContent = p.typst;
@@ -439,15 +444,55 @@ async function renderPaper(did, rkey) {
       : { url: a.url }];
   }));
   $("json").textContent = JSON.stringify({ uri:p.uri, cid:p.cid, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>", ...(assetNames.length?{ assets: recordAssets }:{}) } }, null, 2);
+  const boxes = { html: "html", svg: "render", source: "source", json: "json" };
+  const tabIds = { html: "tabHtml", svg: "tabRender", source: "tabSource", json: "tabJson" };
   const show = (which) => {
-    for (const t of ["Render","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
-    $("render").classList.toggle("hidden", which!=="render");
-    $("source").classList.toggle("hidden", which!=="source");
-    $("json").classList.toggle("hidden", which!=="json");
+    for (const k of Object.keys(boxes)) {
+      $(tabIds[k]).classList.toggle("on", k === which);
+      $(boxes[k]).classList.toggle("hidden", k !== which);
+    }
   };
-  $("tabRender").onclick=()=>show("render");
-  $("tabSource").onclick=()=>show("source");
-  $("tabJson").onclick=()=>show("json");
+  let filesCache = null;
+  const getFiles = async () => { if (!filesCache) filesCache = await filesPromise; return filesCache; };
+  const renderSvg = async () => {
+    if ($("render").dataset.done) return;
+    $("render").dataset.done = "1";
+    $("render").innerHTML = `<div class="status">compiling Typst → SVG…</div>`;
+    try {
+      const files = await getFiles();
+      await renderTypst(p.typst, $("render"), { files, key: p.did + "/" + p.rkey });
+    } catch (e) {
+      $("render").innerHTML = `<div class="status err">Typst render failed: ${esc(e.message||e)}</div>
+        <p>The source is still available under “typst source”.</p>`;
+    }
+  };
+  const renderHtml = async () => {
+    const box = $("html"), diag = $("diag");
+    if (!htmlExportSupported()) {
+      box.innerHTML = `<div class="status err">this browser lacks WebAssembly JSPI — use the svg tab.</div>`;
+      return;
+    }
+    try {
+      const files = await getFiles();
+      const res = await compileHtml(p.typst, { files, key: p.did + "/" + p.rkey, version: p.cid || undefined });
+      if (!res.html) throw new Error("empty HTML result");
+      mountHtml(box, res.html);
+      const one = (d) => `${d.severity}: ${d.message}${d.file ? ` (${d.file}${d.line ? `:${d.line}` : ""})` : ""}`;
+      diag.innerHTML = res.diagnostics.length
+        ? `<details class="diag"><summary>html export: ${res.diagnostics.length} diagnostic${res.diagnostics.length === 1 ? "" : "s"}</summary><pre>${esc(res.diagnostics.map(one).join("\n"))}</pre></details>`
+        : "";
+    } catch (e) {
+      const ds = e && e.diagnostics;
+      box.innerHTML = `<div class="status err">Typst → HTML failed: ${esc(e.message || e)}</div>` +
+        (ds && ds.length
+          ? `<pre class="block">${esc(ds.map(d => `${d.severity}: ${d.message}${d.file ? ` (${d.file}${d.line ? `:${d.line}` : ""})` : ""}`).join("\n"))}</pre>`
+          : `<p>The source is still available under “typst source”; the svg tab falls back to typst.ts.</p>`);
+    }
+  };
+  $("tabHtml").onclick = () => show("html");
+  $("tabRender").onclick = () => { show("svg"); renderSvg(); };
+  $("tabSource").onclick = () => show("source");
+  $("tabJson").onclick = () => show("json");
   // MST inclusion proof: sync.getRecord CAR -> verified against the commit root.
   if (eng && p.cid && pdsBase()) {
     (async () => {
@@ -463,13 +508,7 @@ async function renderPaper(did, rkey) {
       }
     })();
   }
-  try {
-    const files = await filesPromise;
-    await renderTypst(p.typst, $("render"), { files, key: p.did + "/" + p.rkey });
-  } catch (e) {
-    $("render").innerHTML = `<div class="status err">Typst render failed: ${esc(e.message||e)}</div>
-      <p>The source is still available under “typst source”.</p>`;
-  }
+  renderHtml();          // HTML is the default view; SVG compiles lazily on tab click
 }
 
 // --- repo browser ------------------------------------------------------------
@@ -503,7 +542,8 @@ async function renderRepo(did) {
   const cols = desc.collections || [];
   view.innerHTML = `
     <div class="paper-head"><a href="#/repos">← repos</a>
-      <h2>${esc(desc.handle||did)}</h2><div class="uri">${esc(did)}</div></div>
+      <h2>${esc(desc.handle||did)}</h2><div class="uri">${esc(did)}</div>
+      <div class="tabs"><a class="ghost-link" href="#/watch/${encodeURIComponent(did)}">typst watch →</a></div></div>
     <div id="cols">${cols.map(c=>`<div class="card col" data-col="${esc(c)}"><h3>${esc(c)}</h3><div class="meta">loading…</div></div>`).join("")}</div>`;
   for (const c of cols) {
     const el = document.querySelector(`.col[data-col="${CSS.escape(c)}"]`);
@@ -536,6 +576,120 @@ async function renderRecord(did, collection, rkey) {
   }
 }
 
+// --- typst watch <did:repo> --------------------------------------------------
+// A live view of one repo: poll the head (getLatestCommit, ~120 B) and, when
+// the rev moves, diff the repo and re-render only the records whose cid
+// changed — all in the browser, HTML compiled client-side. Like `typst watch`.
+let watch = null;   // { did, rev, papers: Map(rkey → { p, el }), timer }
+
+function stopWatch() {
+  if (watch) { clearTimeout(watch.timer); watch = null; }
+}
+
+async function paintWatchPaper(entry, p) {
+  const body = entry.el.querySelector(".watch-body");
+  try {
+    const files = await fetchPaperFiles(p);
+    const res = await compileHtml(p.typst, { files, key: p.did + "/" + p.rkey, version: p.cid || undefined });
+    mountHtml(body, res.html);
+  } catch (e) {
+    body.innerHTML = `<div class="status err">Typst → HTML failed: ${esc(e.message || e)}</div>`;
+  }
+}
+
+async function renderWatch(did) {
+  stopWatch();
+  const view = $("view");
+  if (!pdsBase()) {
+    view.innerHTML = `<div class="status">no PDS configured — typst watch needs a live PDS to poll.</div><p><a href="#/repos">← repos</a></p>`;
+    return;
+  }
+  await engineReady;
+  view.innerHTML = `<div class="status">connecting to ${esc(did)}…</div>`;
+  let id, head, recs;
+  try {
+    id = await resolveIdentity(did);
+    head = await getLatestCommit(did);
+    recs = await listRecords(did, COLLECTION);
+  } catch (e) {
+    view.innerHTML = `<div class="status err">${esc(e.message || e)}</div><p><a href="#/repos">← repos</a></p>`;
+    return;
+  }
+  const w = watch = { did, rev: head.rev, papers: new Map(), timer: null };
+  view.innerHTML = `
+    <div class="paper-head"><a href="#/repos">← repos</a>
+      <h2>typst watch <span class="watch-target">@${esc(id.handle)}</span></h2>
+      <div class="meta"><span class="chip ok">● watching</span>
+        <span id="watchStatus" role="status" aria-live="polite"></span></div>
+      <div class="uri">${esc(did)}</div>
+    </div>
+    <div id="watchList"></div>`;
+  const list = $("watchList");
+  const setStatus = (text) => { const el = $("watchStatus"); if (el) el.textContent = text; };
+  const stamp = () => new Date().toTimeString().slice(0, 8);
+  const paperInner = (p) => `<div class="watch-head"><h3>${esc(p.title)}</h3>
+      <div class="meta">${esc(p.authors.join(", ") || "anonymous")} · ${fmtDate(p.createdAt)} · <a href="#/paper/${esc(p.did)}/${esc(p.rkey)}">open</a></div></div>
+      <div class="render watch-body"><div class="status">compiling…</div></div>`;
+  const addPaper = async (p, wait) => {
+    const el = document.createElement("article");
+    el.className = "watch-paper";
+    el.dataset.rkey = p.rkey;
+    el.innerHTML = paperInner(p);
+    const empty = list.querySelector(".empty");
+    if (empty) empty.remove();
+    const entry = { p, el };
+    w.papers.set(p.rkey, entry);
+    list.appendChild(el);
+    const job = paintWatchPaper(entry, p);
+    if (wait) await job; else job.catch(() => {});
+  };
+  const poll = async () => {
+    if (watch !== w) return;
+    try {
+      const h = await getLatestCommit(did);
+      if (watch !== w) return;
+      if (h.rev === w.rev) {
+        setStatus(`rev ${String(w.rev).slice(0, 12)}… · no changes · checked ${stamp()}`);
+      } else {
+        // Validate the diff CAR, then reconcile the record list (catches deletes).
+        const car = await getRepoCar(did, w.rev);
+        JSON.parse(eng.parse_repo_diff(car));
+        w.rev = h.rev;
+        const fresh = await listRecords(did, COLLECTION);
+        if (watch !== w) return;
+        const seen = new Set();
+        let changed = 0;
+        for (const rec of fresh) {
+          const p = toPaper(id, rec.uri, rec.value, rec.cid);
+          if (!p) continue;
+          seen.add(p.rkey);
+          const cur = w.papers.get(p.rkey);
+          if (!cur) { await addPaper(p, true); changed++; }
+          else if (cur.p.cid !== p.cid) {
+            cur.p = p;
+            cur.el.innerHTML = paperInner(p);
+            await paintWatchPaper(cur, p);
+            changed++;
+          }
+        }
+        for (const [rkey, cur] of [...w.papers]) {
+          if (!seen.has(rkey)) { cur.el.remove(); w.papers.delete(rkey); changed++; }
+        }
+        setStatus(`rev ${String(w.rev).slice(0, 12)}… · ${changed} paper${changed === 1 ? "" : "s"} updated · ${stamp()}`);
+      }
+    } catch (e) {
+      setStatus("poll error: " + (e.message || e));
+    }
+    if (watch === w) w.timer = setTimeout(poll, document.hidden ? 10000 : 2000);
+  };
+  const initial = recs.map(rec => toPaper(id, rec.uri, rec.value, rec.cid)).filter(Boolean)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  for (const p of initial) await addPaper(p, true);
+  if (!initial.length) list.innerHTML = `<div class="empty">no papers in this repo yet — publish one and it appears here</div>`;
+  setStatus(`rev ${String(w.rev).slice(0, 12)}… · ${w.papers.size} paper${w.papers.size === 1 ? "" : "s"} · watching ${stamp()}`);
+  w.timer = setTimeout(poll, 2000);
+}
+
 // --- router ------------------------------------------------------------------
 let firstRoute = true;
 function route() {
@@ -545,6 +699,8 @@ function route() {
   document.querySelectorAll("nav a").forEach(a=>a.classList.remove("on"));
   const on = k => document.querySelector(`nav a[data-nav="${k}"]`)?.classList.add("on");
   let m;
+  if (!/^#\/watch\//.test(h)) stopWatch();
+  if ((m = /^#\/watch\/(.+)$/.exec(h))) { on("repos"); return renderWatch(decodeURIComponent(m[1])); }
   if ((m = /^#\/paper\/([^/]+)\/([^/]+)$/.exec(h))) return renderPaper(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
   if ((m = /^#\/record\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(h))) return renderRecord(decodeURIComponent(m[1]), decodeURIComponent(m[2]), decodeURIComponent(m[3]));
   if ((m = /^#\/repo\/([^/]+)$/.exec(h))) { on("repos"); return renderRepo(decodeURIComponent(m[1])); }

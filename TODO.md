@@ -49,4 +49,5 @@ preprint viewer + client-side search engine on atproto.
 - [x] public content story for anonymous visitors: static seed snapshot (`app/seed.json` + `scripts/build_seed.py`), client seed mode — done 2026-12-28
 - [x] verify https://argestes.science from the public internet — done 2026-12-28: 5 papers, 2997 terms, search 0.50 ms, console errors []
 - [x] atproto OAuth sign-in (handle typeahead + DPoP session, `/oauth-client-metadata.json`) — done 2026-12-28, verified locally against dev PDS
-- [ ] compile papers to HTML in the browser (Typst WASM HTML export) + `typst watch <did:repo>` live view
+- [x] compile papers to HTML in the browser (typst-wasm HTML export, MathML, assets in VFS) — done 2026-12-28: hop-search 9 math, figures-as-blobs img+table, console []
+- [x] `typst watch <did:repo>` live view — done 2026-12-28: `#/watch/<did>`; live putRecord appeared in 1.5 s, update + delete reflected

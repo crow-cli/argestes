@@ -200,6 +200,9 @@ shards), thin client with verified reads + local search, atproto OAuth sign-in
 (handle typeahead, DPoP session, client metadata at `/oauth-client-metadata.json`),
 IndexedDB warm start + `getRepo?since` delta crawl, shard publishing + peer
 fan-out with proofs and reputation, local recommendations, a11y pass.
+Papers are compiled to semantic HTML + MathML in the browser (typst-wasm);
+the classic SVG view via typst.ts is one tab away, and `#/watch/<did>` is a
+live `typst watch` over any repo (polls the head, recompiles changed records).
 Anonymous visitors get a static seed snapshot (`app/seed.json`, built by
 `scripts/build_seed.py`). See `PLAN.md` for the ticked checklist and
 `docs/architecture.md` §11 for what is actually built and the honest gaps.
