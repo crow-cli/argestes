@@ -2,7 +2,7 @@
 """Create dev accounts on the local PDS and seed paper records.
 Credentials are written to pds/accounts.json (gitignored). Idempotent:
 re-running reuses accounts and skips records that already exist."""
-import asyncio, json, secrets, sys
+import asyncio, json, mimetypes, secrets, sys
 from datetime import datetime, timezone
 from pathlib import Path
 import httpx
@@ -27,6 +27,20 @@ PAPERS = [
          abstract="A minimal client-side architecture for a machine-friendly "
                   "preprint index on atproto; articles are Typst source in "
                   "authors' PDSes, rendered in-browser."),
+    dict(file="figures-as-blobs.typ", handle="alice.test",
+         title="Figures as Blobs: Binary Assets in atproto Preprint Records",
+         authors=["Alice Example"],
+         categories=["cs.DC", "cs.GR"],
+         abstract="A preprint is a record in the author's own PDS, but a paper is "
+                  "not only text: figures, data tables and appendices are stored as "
+                  "atproto blobs referenced from the record's assets map and mounted "
+                  "by path in the reader's Typst compiler.",
+         # record path -> local file under papers/
+         assets={
+             "figures/how-a-figure-travels.png": "assets/how-a-figure-travels.png",
+             "data/asset-sizes.csv": "assets/asset-sizes.csv",
+             "chapters/closing.typ": "assets/closing.typ",
+         }),
 ]
 
 async def wait_ready(c):
@@ -82,9 +96,22 @@ async def main():
             existing = [r["value"].get("title") for r in lr.json().get("records", [])]
             if p["title"] in existing:
                 print("exists, skip:", p["title"]); continue
+            assets = {}
+            for rel, local in (p.get("assets") or {}).items():
+                data = (ROOT / "papers" / local).read_bytes()
+                mime = mimetypes.guess_type(local)[0] or "application/octet-stream"
+                ur = await c.post(f"{PDS}/xrpc/com.atproto.repo.uploadBlob",
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": mime},
+                    content=data)
+                if ur.status_code != 200:
+                    raise SystemExit(f"uploadBlob {rel}: {ur.status_code} {ur.text}")
+                assets[rel] = ur.json()["blob"]
+                print("uploaded asset:", rel, assets[rel]["ref"]["$link"][:24] + "…", len(data), "bytes")
             rec = {"title": p["title"], "authors": p["authors"],
                    "abstract": p["abstract"], "categories": p["categories"],
                    "typst": src, "createdAt": datetime.now(timezone.utc).isoformat()}
+            if assets:
+                rec["assets"] = assets
             r = await c.post(f"{PDS}/xrpc/com.atproto.repo.createRecord",
                 headers={"Authorization": f"Bearer {token}"},
                 json={"repo": acct["did"], "collection": COLLECTION, "record": rec})

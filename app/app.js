@@ -1,12 +1,18 @@
 // app.js — hash-routed viewer over a PDS. Views: papers list, paper (Typst
 // render), repo browser, raw record. Everything client-side; no backend.
 import { COLLECTION, pdsBase, setPdsBase, listPapers, listRepos, describeRepo,
-         listRecords, getRecord, resolveIdentity, toPaper } from "./lib/pds.js";
+         listRecords, getRecord, resolveIdentity, toPaper, fetchAsset } from "./lib/pds.js";
 import { renderTypst } from "./lib/typst.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const fmtDate = (ms) => ms ? new Date(ms).toISOString().slice(0,10) : "undated";
+function bytesToB64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 
 let papers = [];
 let loaded = false;
@@ -80,12 +86,26 @@ async function renderPaper(did, rkey) {
     view.innerHTML = `<div class="status err">${esc(e.message||e)}</div><p><a href="#/">← papers</a></p>`;
     return;
   }
+  const assets = p.assets || {};
+  const assetNames = Object.keys(assets);
+  // Fetch every asset once; shared by the SVG tab and the HTML endpoint.
+  const filesPromise = (async () => {
+    const out = {}, failed = [];
+    for (const name of assetNames) {
+      try { out[name] = await fetchAsset(p.did, assets[name]); }
+      catch (e) { failed.push(`${name} (${e.message || e})`); }
+    }
+    if (failed.length) throw new Error("asset fetch failed: " + failed.join("; "));
+    return out;
+  })();
+  filesPromise.catch(() => {}); // surfaced by whichever tab awaits it
   view.innerHTML = `
     <div class="paper-head">
       <a href="#/">← papers</a>
       <h2>${esc(p.title)}</h2>
       <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
-        ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}</div>
+        ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}
+        ${assetNames.length?`<span class="chip">${assetNames.length} asset${assetNames.length===1?"":"s"}</span>`:""}</div>
       <div class="uri">${esc(p.uri)}</div>
       <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabHtml">HTML</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
     </div>
@@ -94,7 +114,13 @@ async function renderPaper(did, rkey) {
     <pre id="source" class="block hidden"></pre>
     <pre id="json" class="block hidden"></pre>`;
   $("source").textContent = p.typst;
-  $("json").textContent = JSON.stringify({ uri:p.uri, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>" } }, null, 2);
+  const recordAssets = Object.fromEntries(assetNames.map(name => {
+    const a = assets[name];
+    return [name, a.kind === "blob"
+      ? { "$type": "blob", ref: { "$link": a.cid }, mimeType: a.mimeType, size: a.size }
+      : { url: a.url }];
+  }));
+  $("json").textContent = JSON.stringify({ uri:p.uri, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>", ...(assetNames.length?{ assets: recordAssets }:{}) } }, null, 2);
   let htmlLoaded = false;
   const show = (which) => {
     for (const t of ["Render","Html","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
@@ -108,8 +134,11 @@ async function renderPaper(did, rkey) {
     htmlLoaded = true;
     const frame = $("htmlview");
     try {
+      const files = await filesPromise;
+      const assetsB64 = {};
+      for (const [name, bytes] of Object.entries(files)) assetsB64[name] = bytesToB64(bytes);
       const res = await fetch("/render", { method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ typst:p.typst, title:p.title, authors:p.authors }) });
+        body: JSON.stringify({ typst:p.typst, title:p.title, authors:p.authors, assets: assetsB64 }) });
       if (!res.ok) throw new Error(await res.text());
       frame.srcdoc = await res.text();
     } catch (e) {
@@ -121,7 +150,8 @@ async function renderPaper(did, rkey) {
   $("tabSource").onclick=()=>show("source");
   $("tabJson").onclick=()=>show("json");
   try {
-    await renderTypst(p.typst, $("render"));
+    const files = await filesPromise;
+    await renderTypst(p.typst, $("render"), { files, key: p.did + "/" + p.rkey });
   } catch (e) {
     $("render").innerHTML = `<div class="status err">Typst render failed: ${esc(e.message||e)}</div>
       <p>The source is still available under “typst source”.</p>`;

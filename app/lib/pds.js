@@ -80,6 +80,46 @@ export async function getRecord(did, collection, rkey) {
   return getJson(`${id.pds}/xrpc/com.atproto.repo.getRecord?${q}`);
 }
 
+// Assets: path -> typed blob ({ref:{$link}, mimeType, size}) or external
+// ({url}). Normalised to the compact shape the renderer fetches.
+export function normAssets(a) {
+  const out = {};
+  if (!a || typeof a !== "object" || Array.isArray(a)) return out;
+  for (const [path, v] of Object.entries(a)) {
+    if (!v || typeof v !== "object") continue;
+    if (v.ref && typeof v.ref.$link === "string") {
+      out[path] = {
+        kind: "blob", cid: v.ref.$link,
+        mimeType: typeof v.mimeType === "string" ? v.mimeType : "",
+        size: typeof v.size === "number" ? v.size : 0,
+      };
+    } else if (typeof v.url === "string") {
+      out[path] = {
+        kind: "url", url: v.url,
+        mimeType: typeof v.mimeType === "string" ? v.mimeType : "",
+      };
+    }
+  }
+  return out;
+}
+
+// Blob bytes from the author's PDS by CID (unauthenticated sync API).
+export async function getBlob(did, cid) {
+  const id = await resolveIdentity(did);
+  const q = new URLSearchParams({ did, cid });
+  const res = await fetch(`${id.pds}/xrpc/com.atproto.sync.getBlob?${q}`);
+  if (!res.ok) throw new Error(`${res.status} getBlob ${String(cid).slice(0, 16)}…`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// Fetch one asset entry: a blob in the author's PDS, or an external URL.
+export async function fetchAsset(did, entry) {
+  if (entry.kind === "blob") return getBlob(did, entry.cid);
+  const res = await fetch(entry.url);
+  if (!res.ok) throw new Error(`${res.status} ${entry.url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 export function toPaper(identity, uri, value) {
   if (!value || typeof value !== "object" || typeof value.title !== "string") return null;
   const rkey = uri.split("/").pop();
@@ -91,6 +131,7 @@ export function toPaper(identity, uri, value) {
     abstract: typeof value.abstract === "string" ? value.abstract : "",
     categories: Array.isArray(value.categories) ? value.categories.filter(c => typeof c === "string") : [],
     typst: typeof value.typst === "string" ? value.typst : "",
+    assets: normAssets(value.assets),
     createdAt: Number.isFinite(ms) ? ms : 0,
   };
 }

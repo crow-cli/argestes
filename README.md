@@ -6,6 +6,12 @@ lightweight client renders them in the browser. No central database. This repo
 is the local-first foundation: a dev PDS in Docker plus a record viewer that
 compiles real Typst to SVG client-side.
 
+Like arXiv the manuscript is the submission — except the database is a PDS the
+author owns, and **only Typst manuscripts are accepted**: the record's `typst`
+field is the root source and every other file the source references (figures,
+CSV/JSON data, included `.typ` chapters) is an atproto blob in the same repo,
+addressed by a path relative to the manuscript root.
+
 It mirrors [protoxiv.bisks.net](https://protoxiv.bisks.net/) and reads/writes the
 same record collection (`net.bisks.protoxiv.paper`) so it interoperates with the
 existing network, but renders with the **real Typst compiler** (typst.ts WASM)
@@ -18,27 +24,76 @@ figures and math all render faithfully.
 A paper is one record:
 
 ```
-{ title, authors[], abstract, categories[], typst, createdAt }
+{ title, authors[], abstract, categories[], typst, createdAt,
+  assets?: { "<relative path>": <blob> | { url: "<https url>" } } }
+```
+
+`<blob>` is the standard ATProto typed blob returned by
+`com.atproto.repo.uploadBlob`:
+
+```
+{ "$type": "blob", "ref": { "$link": "<cid>" }, "mimeType": "image/png", "size": 33439 }
 ```
 
 - **Storage** — the record lives in the author's repo; the repo is a signed
-  Merkle search tree. The AT-URI is a stable citation.
+  Merkle search tree. The AT-URI is a stable citation. Asset bytes live in the
+  author's PDS blob store; the record only holds the CID.
 - **Discovery** — `com.atproto.sync.listRepos` on a PDS (local) or
   `com.atproto.sync.listReposByCollection` on a relay (network) names every repo
   holding the collection; each repo's PDS is read directly.
 - **Rendering** — typst.ts compiles the `typst` source to SVG in the browser.
   The compiler + renderer WASM are vendored under `app/vendor/`.
 
+### Assets: figures and data as blobs
+
+Typst references files by relative path (`#image("figures/tower.png")`,
+`#read("data/table.csv")`, `#include("chapters/appendix.typ")`). The viewer
+makes that work without a server by rebuilding the manuscript directory in the
+compiler's virtual filesystem before compiling:
+
+1. For each entry in the record's `assets` map, fetch the bytes — a `blob` from
+   the author's PDS with `com.atproto.sync.getBlob?did=<did>&cid=<cid>`
+   (unauthenticated), or an external `url` directly (e.g. a GitHub raw URL).
+2. Mount them under a per-paper virtual root with typst.ts `mapShadow(root +
+   path, bytes)` and add the source at `root + "/main.typ"`.
+3. Compile with `root` set to that directory, which is also the access-control
+   boundary: one paper's assets can never be read by another paper's source.
+4. Unmap the files once the SVG is produced (typst.ts inlines the image bytes as
+   `data:` URIs, so the SVG is self-contained).
+
+The HTML endpoint (`POST /render`) takes the same `assets` map as base64 and
+writes the files into its temp build directory before running the `typst` CLI.
+
+Notes: the dev PDS `blobUploadLimit` is 5 MiB per blob (larger figures can be
+hosted externally via `url`, at the cost of self-containment); the `url` form
+is fetched by the reader's browser, so that host must allow CORS.
+
 ## What is built and verified
 
 - Local PDS (`ghcr.io/bluesky-social/pds`) in Docker, dev mode, `.test` handles.
-- Seed script creates `alice.test` / `bob.test` and writes two paper records.
+- Seed script creates `alice.test` / `bob.test` and writes three paper records,
+  one of them ("Figures as Blobs") with three blob assets: a PNG figure, a CSV
+  data file and an included `.typ` chapter.
 - Viewer (`app/`): paper list with client-side filter, paper view with four tabs
   — **rendered** (Typst→SVG WASM), **HTML** (book-themed semantic HTML + MathML),
   **typst source**, **record** — plus repo browser and raw record view.
 - Verified in a real browser: both a self-contained paper and one importing
   `@preview/arkheion` compile and render — headings, justified text, inline and
   display math, numbered sections, lists, inline code.
+- **Assets verified in a real browser** (`Figures as Blobs`): the rendered tab
+  fetches the three blobs with `sync.getBlob` (200s from `localhost:2583`),
+  mounts them in the compiler and renders the figure inline (SVG `<image
+  href="data:image/png;base64,…">`), the CSV-generated table and the included
+  chapter; the HTML tab inlines the same `<img>` and section; the record tab
+  shows the blob refs. A second record using the `url` asset form (pointing at
+  `sync.getBlob` URLs) renders identically. Per-paper roots verified isolated: a
+  paper whose source asks for another paper's asset gets a typst access-denied
+  error rather than the bytes.
+- **Submit CLI** (`scripts/submit.py`): takes a manuscript directory with
+  `main.typ` (anything else is rejected as "only Typst manuscripts"), uploads
+  every sibling file as a blob, writes the record with its `assets` map, prints
+  the AT-URI. Verified: rejection message with no `main.typ`; a two-asset
+  manuscript published and rendered in the viewer (image + included chapter).
 - **HTML export works today.** `typst compile --features html` (CLI 0.15.1) emits
   clean semantic HTML with **MathML** math. A tiny dev endpoint (`POST /render`)
   compiles a paper and injects the recovered **book theme** (`book_demo/shared.typ`),
@@ -71,6 +126,16 @@ uv --project ~/.agents/skills/use-uv run python scripts/render_server.py
 #    open http://localhost:8765  (or http://<lan-ip>:8765 from another machine)
 ```
 
+Submit a manuscript (a directory whose root file is `main.typ`; every other
+file — figures, data, included chapters — becomes a blob asset):
+
+```bash
+uv --project ~/.agents/skills/use-uv run python scripts/submit.py mypaper/ \
+  --handle alice.test --title "My Paper" --authors "Alice Example" \
+  --categories cs.DC,cs.IR --abstract "One paragraph."
+# replace an existing record: add --rkey 3n5...
+```
+
 The HTML tab needs the `typst` CLI on PATH (0.15+). The rendered/SVG tab is fully
 client-side and needs no CLI.
 
@@ -82,7 +147,8 @@ Credentials are written to `pds/accounts.json` (gitignored).
 ## Roadmap
 
 1. **Local PDS + record viewer** — done (this commit).
-2. **Submit + search** — a submit flow (write a record from the browser) and a
+2. **Submit + search** — submission CLI is done (`scripts/submit.py`); next is
+   an in-browser submit flow (write a record from the browser) and a
    client-side search index. Move scoring/ranking into a WASM binary.
 3. **Distributed index** — PDS-hop traversal over the repo graph; the site is a
    thin cache of query frontiers so similar queries warm-start. Distribute index
@@ -104,3 +170,10 @@ Credentials are written to `pds/accounts.json` (gitignored).
 - **Local discovery only.** The viewer reads one configured PDS via
   `sync.listRepos`. Relay-based network discovery and Jetstream live updates are
   the next step (protoxiv's `lib/papers.js` is the reference).
+- **Asset size and trust.** A blob is capped by the PDS `blobUploadLimit`
+  (5 MiB in the dev PDS). `url` assets are fetched from whatever host the record
+  names — fine for GitHub raw (CORS `*`), but the record then is no longer
+  self-contained and the host can change or vanish.
+- **No asset GC.** Replacing a record with `--rkey` leaves the old blobs in the
+  PDS blob store (content-addressed, so shared bytes are shared). There is no
+  garbage collector yet.

@@ -4,9 +4,12 @@ compiles Typst -> self-contained themed HTML via the local typst CLI
 (--features html). This is the dev-time HTML path; it moves client-side when
 typst.ts WASM ships HTML serialization. Binds 0.0.0.0 so it is reachable off-box.
 
-POST /render {"typst": "...", "title": "...", "authors": ["..."]} -> full HTML doc.
+POST /render {"typst": "...", "title": "...", "authors": ["..."],
+              "assets": {"figures/x.png": "<base64>", ...}} -> full HTML doc.
+Assets are written into the temp manuscript dir so #image/#read/#include resolve
+exactly as they do client-side (where typst.ts mounts blobs with mapShadow).
 """
-import json, re, subprocess, tempfile, html as htmlmod
+import base64, json, re, subprocess, tempfile, html as htmlmod
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,10 +31,21 @@ def _book_style():
     fonts = re.search(r'#let google-fonts = "([^"]*)"', src, re.S).group(1)
     return fonts + "\n" + css + "\n" + PAPER_CSS
 
-def render_html(typst, title, authors):
+def _safe_relpath(name):
+    """Relative asset path inside the manuscript root; no escapes allowed."""
+    parts = [s for s in str(name).replace("\\", "/").split("/") if s not in ("", ".")]
+    if not parts or any(s == ".." for s in parts):
+        raise ValueError(f"unsafe asset path: {name}")
+    return "/".join(parts)
+
+def render_html(typst, title, authors, assets=None):
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         (td / "paper.typ").write_text(typst)
+        for name, b64 in (assets or {}).items():
+            dest = td / _safe_relpath(name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(base64.b64decode(b64))
         p = subprocess.run(
             ["typst", "compile", "--root", ".", "--features", "html", "-f", "html", "paper.typ"],
             cwd=td, capture_output=True, text=True, timeout=60)
@@ -58,7 +72,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n))
-            html = render_html(body["typst"], body.get("title", ""), body.get("authors", []))
+            html = render_html(body["typst"], body.get("title", ""), body.get("authors", []),
+                               body.get("assets"))
             data = html.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
