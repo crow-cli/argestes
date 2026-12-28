@@ -179,9 +179,12 @@ Credentials are written to `pds/accounts.json` (gitignored).
 - **Runtime CDN.** The JS wrapper loads from esm.sh and default fonts / Universe
   packages fetch from a CDN at runtime. WASM is vendored; fonts/packages are not
   yet. Vendor them for fully offline operation.
-- **Local discovery only.** The viewer reads one configured PDS via
-  `sync.listRepos`. Relay-based network discovery and Jetstream live updates are
-  the next step (protoxiv's `lib/papers.js` is the reference).
+- **Discovery is PDS-scoped.** The viewer crawls the configured PDS via
+  `sync.listRepos` + `getRepo`/`getRepo?since` diff CARs and fans queries out to
+  peers' `science.argestes.shard` records (§11 of docs/architecture.md).
+  Relay-based network discovery and Jetstream live updates are still absent
+  (protoxiv's `lib/papers.js` is the reference). Commit signatures are not yet
+  verified; deletions are not detected from diff CARs.
 - **Asset size and trust.** A blob is capped by the PDS `blobUploadLimit`
   (5 MiB in the dev PDS). `url` assets are fetched from whatever host the record
   names — fine for GitHub raw (CORS `*`), but the record then is no longer
@@ -189,3 +192,16 @@ Credentials are written to `pds/accounts.json` (gitignored).
 - **No asset GC.** Replacing a record with `--rkey` leaves the old blobs in the
   PDS blob store (content-addressed, so shared bytes are shared). There is no
   garbage collector yet.
+
+## Status (2026-12-28)
+
+Local-dev sprint complete: WASM engine (CID/DAG-CBOR/CAR/MST proofs/BM25/AKXS1
+shards), thin client with verified reads + local search, PDS sign-in,
+IndexedDB warm start + `getRepo?since` delta crawl, shard publishing + peer
+fan-out with proofs and reputation, local recommendations, a11y pass. See
+`PLAN.md` for the ticked checklist and `docs/architecture.md` §11 for what is
+actually built and the honest gaps. Hosting (`PLAN.md` Phase 6) is pending the
+domain registrant details.
+
+Deploy the static client to the droplet: `bash scripts/deploy.sh` (rsyncs
+`app/` → `/var/www/argestes`, installs `deploy/Caddyfile`, reloads Caddy).

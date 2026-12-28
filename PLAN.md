@@ -76,5 +76,6 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
 - [ ] **6.1** Cloudflare Registrar: create registrant contact (BLOCKED: needs user's real name/street/city/state/zip/country/phone/email — ask user), buy `argestes.science` ($10.18/yr), auto-renew.
 - [ ] **6.2** DNS zone + A @ → 45.55.154.67 (proxied) + www CNAME; SSL/TLS Full (strict) with a Cloudflare origin cert (or Caddy ACME).
 - [ ] **6.3** Droplet `argestes-science` (45.55.154.67, already created, caddy installed by cloud-init): Caddyfile serving `/var/www/argestes`; deploy script rsyncs `app/` and reloads caddy.
+  - partial 2026-12-28: `scripts/deploy.sh` + `deploy/Caddyfile` written and run — `http://45.55.154.67/` serves the app (200, wasm 428 KB, console errors []); 443/domain block comes with 6.2. Anonymous visitors get 0 papers (default PDS unreachable) → 6.4.
 - [ ] **6.4** Decide anonymous-visitor content story (default PDS / seed index records).
 - [ ] **6.5** Verify `https://argestes.science` from the public internet (DNS, cert, page, browser console clean); commit + report.

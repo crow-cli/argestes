@@ -1,0 +1,11 @@
+# argestes — static thin client, served by Caddy from /var/www/argestes.
+# (When DNS for argestes.science points at this droplet, add a site block
+#  `argestes.science, www.argestes.science { ... }` and Caddy will get
+#  certificates automatically — see PLAN 6.2.)
+:80 {
+	root * /var/www/argestes
+	file_server
+	encode zstd gzip
+	header /engine/* Cache-Control "public, max-age=3600"
+	header /lib/* Cache-Control "public, max-age=600"
+}
