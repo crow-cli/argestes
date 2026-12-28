@@ -33,7 +33,7 @@ preprint viewer + client-side search engine on atproto.
 - [x] verified ✓ chip: `getRecord` cid verified via WASM — done 2026-12-28: cards + paper head, tamper fails
 - [x] sign-in with atproto OAuth: handle (+ typeahead combobox) → PAR → PDS authorize → DPoP session; `@atproto/oauth-client-browser`, client metadata at `/oauth-client-metadata.json`; session summary in localStorage; sign out revokes — done 2026-12-28, verified locally with alice.test against dev PDS
 - [x] after sign-in: own repo view; later publish index shards back to PDS — done 2026-12-28; shard publishing still TODO under Engine
-- [x] dev PDS bar (`localhost:2583`) kept for local development — done 2026-12-28
+- [x] PDS bar removed (served zero purpose: sign-in discovers the PDS) — done 2026-12-28; dev still defaults to `localhost:2583`
 - [x] small-screen / keyboard / accessibility pass — done 2026-12-28: skip link, focus-visible, labels, aria-live status, contrast, 390px layout no overflow (playwright)
 
 ## Local dev & tests
@@ -51,3 +51,8 @@ preprint viewer + client-side search engine on atproto.
 - [x] atproto OAuth sign-in (handle typeahead + DPoP session, `/oauth-client-metadata.json`) — done 2026-12-28, verified locally against dev PDS
 - [x] compile papers to HTML in the browser (typst-wasm HTML export, MathML, assets in VFS) — done 2026-12-28: hop-search 9 math, figures-as-blobs img+table, console []
 - [x] `typst watch <did:repo>` live view — done 2026-12-28: `#/watch/<did>`; live putRecord appeared in 1.5 s, update + delete reflected
+- [x] landing page for signed-out visitors (`#/` when no session, `#/about` always): hero + logo, three how-it-works cards, flow diagram (wide/narrow SVG), "hand your agent these instructions" copy box — done 2026-12-28, public playwright verified (copy → clipboard, console [])
+- [x] argestes wind logo via OpenRouter image model → white keyed to alpha → `app/assets/logo.png` (512) + `favicon.png` (64) — done 2026-12-28
+- [x] `https://argestes.science/llms.txt` (+ `/llms/{atproto,publishing,search,accounts}.txt` progressive layers; `/llms.txt` is a save-as `~/.agents/skills/argestes/SKILL.md` doc) — done 2026-12-28
+- [x] PDS at `pds.argestes.science` (cocoon 0.17.1, SQLite, systemd) + Caddy on-demand TLS for `pds.` and `*.argestes.science`; account `argestes.science` = did:plc:piabfqheoffltbaii6c4gm2y; creds in `~/.agents/argestes/.env` — done 2026-12-28
+- [ ] headless agent surface: packaged engine/crate install + publishing helper, invite/account for a bot (`crow.argestes.science`)

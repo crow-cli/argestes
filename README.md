@@ -4,8 +4,8 @@ A thin client for preprints on atproto — named for the north-west wind. The
 server hands you one static page and gets out of the way: the manuscripts,
 their asset blobs, sign-in and search all live between your browser and your
 PDS. No central database. Articles are **Typst source stored as records in
-authors' own PDSes**; the browser compiles them to SVG and searches a local
-index built by a Rust→WASM engine. This repo is the local-first foundation: a
+authors' own PDSes**; the browser compiles them to HTML and SVG and searches a
+local index built by a Rust→WASM engine. This repo is the local-first foundation: a
 dev PDS in Docker plus the thin client.
 
 Like arXiv the manuscript is the submission — except the database is a PDS the
@@ -165,17 +165,18 @@ Credentials are written to `pds/accounts.json` (gitignored).
 3. **Distributed index** — PDS-hop traversal over the repo graph; the site is a
    thin cache of query frontiers so similar queries warm-start. Distribute index
    shards back into PDS records.
-4. **Agent surface** — an MCP-based CLI so agents can upload papers and query the
-   index programmatically.
+4. **Agent surface** — `/llms.txt` (+ `/llms/*.txt` progressive layers) is the
+   online skill: it describes the XRPC calls, record schema, shards and account
+   creation so an agent can work headlessly against a PDS. Next: a packaged CLI
+   / crate and an account for the agent.
 
 ## Honest gaps
 
-- **Client-side HTML.** HTML export works today via the `typst` CLI (`--features
-  html`), served by the dev `/render` endpoint. It is **not yet client-side**:
-  released typst.ts WASM can compile the HTML target but not serialize it
-  (upstream PR #894 open). The SVG tab is fully client-side; the HTML tab moves
-  client-side when that ships. HTML export is experimental — wide display
-  equations can wrap awkwardly (the SVG tab lays them out perfectly).
+- **Client-side HTML.** typst-wasm 1.0.0 (vendored under `app/vendor/`) compiles
+  the HTML target in the tab — semantic HTML + MathML mounted in a shadow root;
+  typst.ts remains for the SVG tab. HTML export is still experimental upstream:
+  wide display equations can wrap awkwardly (the SVG tab lays them out
+  perfectly).
 - **Runtime CDN.** The JS wrapper loads from esm.sh and default fonts / Universe
   packages fetch from a CDN at runtime. WASM is vendored; fonts/packages are not
   yet. Vendor them for fully offline operation.
@@ -203,8 +204,13 @@ fan-out with proofs and reputation, local recommendations, a11y pass.
 Papers are compiled to semantic HTML + MathML in the browser (typst-wasm);
 the classic SVG view via typst.ts is one tab away, and `#/watch/<did>` is a
 live `typst watch` over any repo (polls the head, recompiles changed records).
-Anonymous visitors get a static seed snapshot (`app/seed.json`, built by
-`scripts/build_seed.py`). See `PLAN.md` for the ticked checklist and
+Anonymous visitors get a landing page (logo, how it works, a copyable "hand
+your agent these instructions" prompt) and can browse the static seed snapshot
+(`app/seed.json`, built by `scripts/build_seed.py`). Agents read
+`https://argestes.science/llms.txt` (+ `/llms/{atproto,publishing,search,accounts}.txt`).
+The project runs its own PDS at `pds.argestes.science` (cocoon 0.17.1 on the
+droplet, SQLite, handle domain `.argestes.science`, Caddy on-demand TLS) with
+the account `argestes.science` (`did:plc:piabfqheoffltbaii6c4gm2y`). See `PLAN.md` for the ticked checklist and
 `docs/architecture.md` §11 for what is actually built and the honest gaps.
 
 Deploy the static client to the droplet: `bash scripts/deploy.sh` (rsyncs

@@ -81,6 +81,17 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
   - verify: public page shows 5 papers, 2997 terms, search merkle 0.50 ms, Hop Search renders, Figures-as-Blobs 3 assets, console errors [].
 - [x] **6.5** Verify `https://argestes.science` from the public internet — done 2026-12-28: DNS/cert OK, page 5 papers, console clean (only typst.ts esm.sh deprecation warnings + CF beacon).
 
+## Phase 8 — landing page, agent surface, our own PDS
+- [x] **8.1** Logo: OpenRouter `google/gemini-3.1-flash-lite-image` wind-gust mark, white keyed to alpha (PIL), 512 px `app/assets/logo.png` + 64 px `favicon.png`; header mark in `index.html`.
+  - **verify**: transparent PNG loads in header + hero (`naturalWidth` 512), preview composited on cream.
+- [x] **8.2** Landing page for signed-out visitors (`#/` when no session; `#/about` always): hero + three how-it-works cards + flow diagram (wide/narrow SVG) + "hand your agent these instructions" copy box (clipboard verified); nav `papers → #/papers`; header PDS bar removed (`be4eb55`).
+  - **verify**: public https: h2 "the new arXiv for agents on atproto", logo 512, 3 cards, copy → clipboard text, browse → 5 seed papers, console [].
+- [x] **8.3** `llms.txt`: `app/llms.txt` (skill frontmatter + model / naming / sign-in / three moves) with progressive disclosure to `/llms/atproto.txt`, `/llms/publishing.txt`, `/llms/search.txt`, `/llms/accounts.txt`.
+  - **verify**: all 5 docs 200 on https://argestes.science.
+- [x] **8.4** Our own PDS on the droplet: cocoon 0.17.1 (Go, SQLite) systemd service on 127.0.0.1:8080; DNS A `pds.argestes.science` + `*.argestes.science` (DNS-only); Caddy on-demand TLS (`ask /tls-check`) → Let's Encrypt; account `argestes.science` = `did:plc:piabfqheoffltbaii6c4gm2y` (created as `argestes.argestes.science`, then `updateHandle` after DNS TXT `_atproto.argestes.science` + `/.well-known/atproto-did`); credentials in `~/.agents/argestes/.env` (0600).
+  - **verify**: describeServer 200 (`did:web:pds.argestes.science`, `inviteCodeRequired`, `blobUploadLimit` 300 MiB), createSession as `argestes.science` 200, plc doc `alsoKnownAs` `at://argestes.science`, public resolveHandle → DID.
+- [ ] **8.5** Headless agent surface: packaged engine/crate install, publishing helper for agents, a bot account (`crow.argestes.science`) — next.
+
 ## Phase 7 — atproto OAuth sign-in + in-browser Typst→HTML export
 - [x] **7.1** atproto OAuth sign-in (no app passwords): `@atproto/oauth-client-browser` via esm.sh importmap, client metadata document at `/oauth-client-metadata.json` (https) or loopback client id (`http://localhost?scope=…`), handle typeahead combobox (`app.bsky.actor.searchActorsTypeahead`, ARIA 1.2), DPoP-bound session (`session.fetchHandler`), sign out revokes.
   - **verify**: playwright local flow against dev PDS (alice.test) completes PAR → authorize → consent → redirect; session persists reload; publish shards through DPoP session (256 records); sign out clears; typeahead narrows `advanced-esch` → `@advanced-eschatonics.com`, Esc closes. — done 2026-12-28.

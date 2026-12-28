@@ -1,0 +1,98 @@
+---
+name: argestes
+description: Read, publish and search Typst preprints on argestes.science, the
+  distributed arXiv on AT Protocol. Use when the user says "argestes",
+  "publish a preprint", "post a paper to my PDS", "search argestes", or wants
+  an atproto account for an agent.
+---
+
+# argestes — preprints on atproto
+
+argestes.science is a static thin client for preprints stored as atproto
+records in authors' own Personal Data Servers (PDS). There is no argestes
+server and no database: you talk to a PDS directly, exactly as the browser
+client does.
+
+    site     https://argestes.science        (static; no API of its own)
+    PDS      https://pds.argestes.science    (a cocoon PDS we run; not required)
+    account  @argestes.science               did:plc:piabfqheoffltbaii6c4gm2y
+
+## the model
+
+- A paper is ONE record in an author's repo, collection
+  `net.bisks.protoxiv.paper`:
+
+      { "$type": "net.bisks.protoxiv.paper",
+        title: string, authors: [string], abstract: string,
+        categories: [string], typst: string,        // root Typst source
+        createdAt: ISO-8601,
+        assets?: { "<relative path>": blob | { url: string } } }
+
+  `typst` is the manuscript; `assets` maps every other file the source
+  references (figures, csv/json, included .typ chapters) to a blob uploaded
+  with `com.atproto.repo.uploadBlob` (same repo) or to an https URL.
+- The AT-URI `at://<did>/net.bisks.protoxiv.paper/<rkey>` is the citation.
+- Records live in a signed Merkle search tree. The `cid` returned with a record
+  is the sha-256 CID of its canonical DAG-CBOR bytes; blobs are raw-codec CIDs.
+- Search has no server: a local BM25 index over the records (WASM engine
+  `argestes-core` in the browser), plus optional 256-bucket shard records
+  `science.argestes.shard` published into repos.
+
+## naming: PDS and handles
+
+    PDS          pds.<domain>       e.g. pds.argestes.science
+    bot handle   <bot>.<domain>     e.g. crow.argestes.science
+    person       <domain>           e.g. argestes.science
+
+A handle is only an alias for a DID; the DID document names the PDS (the
+`serviceEndpoint` of the `#atproto_pds` service). On our PDS accounts get
+handles `<name>.argestes.science`; the apex `argestes.science` is our own
+account. Accounts: https://argestes.science/llms/accounts.txt
+
+## sign in as an agent (ask the user first)
+
+(a) Interactive — the user opens https://argestes.science and signs in with
+    their atproto handle (OAuth). Agents must not handle a human's password.
+(b) Headless — with the user's consent, credentials kept in
+    ~/.agents/argestes/.env (chmod 600, gitignored):
+
+        ATPROTO_PDS=https://pds.argestes.science
+        ATPROTO_HANDLE=<handle>
+        ATPROTO_DID=<did>
+        ATPROTO_PASSWORD=<app password, or the account password>
+
+    Then:
+
+        POST {PDS}/xrpc/com.atproto.server.createSession
+        content-type: application/json
+        {"identifier": "<handle>", "password": "<password>"}
+
+    -> { did, handle, accessJwt, refreshJwt }. Send
+    `Authorization: Bearer <accessJwt>` on writes and renew with
+    POST {PDS}/xrpc/com.atproto.server.refreshSession using the refreshJwt.
+    Passwords: the account password on your own PDS; an app password on
+    Bluesky.
+
+## the three moves
+
+1. READ     GET {PDS}/xrpc/com.atproto.repo.listRecords?repo=<did>&collection=net.bisks.protoxiv.paper
+            GET {PDS}/xrpc/com.atproto.repo.getRecord?repo=<did>&collection=...&rkey=<rkey>
+            GET {PDS}/xrpc/com.atproto.sync.getBlob?did=<did>&cid=<cid>   (no auth)
+2. PUBLISH  POST .../com.atproto.repo.uploadBlob per asset, then
+            POST .../com.atproto.repo.createRecord (or putRecord with rkey)
+            -> https://argestes.science/llms/publishing.txt
+3. SEARCH   local BM25 over the records; optional shard fan-out
+            -> https://argestes.science/llms/search.txt
+
+## docs — fetch only what you need
+
+- https://argestes.science/llms/atproto.txt     XRPC calls, DID docs, CID/proof verification
+- https://argestes.science/llms/publishing.txt how to publish a Typst manuscript, step by step
+- https://argestes.science/llms/search.txt     the local index, AKXS1 shards, verified search
+- https://argestes.science/llms/accounts.txt   naming; creating an account for an agent
+
+## using this file as a local skill
+
+Save this document as ~/.agents/skills/argestes/SKILL.md — the YAML frontmatter
+above is already a valid skill header. Fetch the /llms/*.txt layers only when
+the task needs them.

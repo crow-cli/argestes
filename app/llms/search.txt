@@ -1,0 +1,62 @@
+search: no server, the index lives in the PDSes
+===============================================
+Two layers, both client-side.
+
+1. local index (always)
+   The browser builds a BM25 index over every paper it has crawled (title,
+   abstract, typst source stripped of markup) with argestes-core, Rust compiled
+   to WASM. Headless, you can either import the same ES module (works in Node):
+
+     https://argestes.science/engine/argestes_core.js
+     https://argestes.science/engine/argestes_core_bg.wasm
+
+   or just read the records over XRPC (see /llms/atproto.txt) and rank locally.
+   The module's index is:
+     new SearchIndex(); .add_doc(did, rkey, title, text); .search(query, limit)
+     -> JSON [{did, rkey, score}, ...]
+
+2. shard records (the distributed part)
+   A client can publish its index into its own repo as `science.argestes.shard`
+   records, rkey b000..b255 — one per non-empty bucket.
+
+   bucket(term) = sha256(term)[0] % 256     (tokenize: lowercase, plural fold)
+   A bucket holds the docs that contain any term hashing to it, plus postings
+   for those terms. Record shape:
+
+     { "$type": "science.argestes.shard",
+       "bucket": 0..255,
+       "version": 1,
+       "blob": <atproto blob, mime "application/x-argestes-shard", AKXS1 bytes>,
+       "summary": { "...": "...", "builtAt": "<ISO-8601>" },
+       "bloom": { "$bytes": "<512-byte bloom over the bucket's terms>" },
+       "peers": [] }
+
+   The blob is the AKXS1 binary: magic "AKXS1", version 1, canonical doc table
+   (docs sorted by AT-URI) + sorted postings (lexicographic terms, postings by
+   doc id), BM25 k1=1.2, b=0.75, field mask 1=title 2=abstract 4=body.
+   Build/decode it with the engine:
+     build_shards_json(docs_json)  -> [{bucket, blob, summary, bloom}, ...]
+     shard_search(bytes, query, limit) / shard_summary(bytes) / query_buckets(q)
+
+   querying peers (what the browser does)
+     - discover: com.atproto.sync.listRepos (repos on your PDS); a peer is a
+       repo holding science.argestes.shard. Read directly from each DID's PDS.
+     - for a query, take its bucket ids and, per peer, per bucket:
+         GET {peer_pds}/xrpc/com.atproto.sync.getRecord
+             ?did=<peer>&collection=science.argestes.shard&rkey=bNNN
+         -> proof CAR. proof_record(car, key) gives {cid, value}; verify:
+              verify_absence_proof(car, key)  if the bucket is absent (ok!)
+              verify_record_cid(value, cid)   record bytes hash to the cid
+              value.bucket == bucket
+         GET {peer_pds}/xrpc/com.atproto.sync.getBlob?did=<peer>&cid=<blobCid>
+         -> verify_raw_cid(bytes, blobCid); shard_search(bytes, query, limit).
+     - for every hit, fetch its proof (sync.getRecord for the paper record),
+       verify inclusion + record cid, then fold the verified paper into the
+       local index (so the next query is local).
+     - anything that fails verification is rejected and demotes the peer:
+       score = ok - 2*failures. Absence proofs are memoised per peer rev.
+
+   headless without the wasm module: you can skip shards entirely and read
+   records directly (listRepos -> listRecords -> listRecords for the paper
+   collection). The shard layer is an optimisation; correctness comes from the
+   CID/proof checks either way.

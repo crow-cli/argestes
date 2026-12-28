@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>argestes — preprints on atproto, in your browser</title>
 <link rel="stylesheet" href="style.css"/>
+<link rel="icon" type="image/png" href="assets/favicon.png"/>
 <script type="importmap">
 {"imports": {"@atproto/oauth-client-browser": "https://esm.sh/@atproto/oauth-client-browser@0.4.9"}}
 </script>
@@ -13,17 +14,18 @@
 <a class="skip" href="#view">skip to content</a>
 <div class="wrap">
   <header>
-    <h1><a href="#/">arge<span>stes</span></a></h1>
+    <h1><a href="#/"><img class="mark" src="assets/logo.png" alt="" width="36" height="36"/>arge<span>stes</span></a></h1>
     <p class="sub">preprints on atproto. nothing leaves your browser: manuscripts, asset blobs, sign-in and search all go straight to your PDS. only Typst — the source compiles to HTML here.</p>
     <nav aria-label="sections">
-      <a href="#/" data-nav="papers">papers</a>
+      <a href="#/papers" data-nav="papers">papers</a>
       <a href="#/repos" data-nav="repos">repos</a>
+      <a href="#/about" data-nav="about">about</a>
     </nav>
     <div id="auth" class="auth"></div>
   </header>
   <main id="view" tabindex="-1"></main>
   <footer class="note">
-    collection <code>net.bisks.protoxiv.paper</code> · records and asset blobs read straight from your PDS · Typst compiled client-side via typst.ts · search + CID verification in <code>argestes-core</code> (Rust→WASM)
+    collection <code>net.bisks.protoxiv.paper</code> · records and asset blobs read straight from your PDS · Typst compiled client-side (typst-wasm → HTML, typst.ts → SVG) · search + CID verification in <code>argestes-core</code> (Rust→WASM) · for agents: <a href="llms.txt">llms.txt</a>
   </footer>
 </div>
 <script type="module" src="app.js"></script>

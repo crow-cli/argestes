@@ -1,0 +1,88 @@
+argestes / atproto reference
+============================
+Everything argestes does is plain com.atproto XRPC against a PDS. There is no
+argestes API. These are the endpoints the browser client uses.
+
+identity
+--------
+handle -> DID
+  GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=<handle>
+  (or any PDS: GET {PDS}/xrpc/com.atproto.identity.resolveHandle?handle=<handle>)
+  -> {"did": "did:plc:..."}
+
+DID document (names the PDS)
+  GET https://plc.directory/<did:plc>
+  (did:web: GET https://<host>/.well-known/did.json)
+  -> service[] entry with id "#atproto_pds", type "AtprotoPersonalDataServer",
+     serviceEndpoint "https://pds.example.com"
+     alsoKnownAs: ["at://<handle>"]; verificationMethod holds the signing keys.
+
+PDS endpoints (base https://<pds host>)
+---------------------------------------
+reads (no auth)
+  GET /xrpc/com.atproto.repo.describeRepo?repo=<did|handle>
+      -> {did, handle, didDoc, collections, handleIsCorrect}
+  GET /xrpc/com.atproto.repo.listRecords?repo=<did>&collection=<nsid>&limit=100&cursor=
+      -> {records: [{uri, cid, value}], cursor?}
+  GET /xrpc/com.atproto.repo.getRecord?repo=<did>&collection=<nsid>&rkey=<rkey>
+      -> {uri, cid, value}
+  GET /xrpc/com.atproto.sync.listRepos?limit=100&cursor=
+      -> {repos: [{did, head, rev, active}], cursor?}
+  GET /xrpc/com.atproto.sync.getLatestCommit?did=<did>
+      -> {cid, rev}            (cheap head check)
+  GET /xrpc/com.atproto.sync.getRepo?did=<did>[&since=<rev>]
+      -> CAR bytes: full repo, or the diff since rev
+  GET /xrpc/com.atproto.sync.getRecord?did=<did>&collection=<nsid>&rkey=<rkey>
+      -> CAR bytes: MST inclusion proof for the record (or an absence proof)
+  GET /xrpc/com.atproto.sync.getBlob?did=<did>&cid=<cid>
+      -> blob bytes
+  GET /xrpc/com.atproto.server.describeServer
+      -> {did, availableUserDomains, inviteCodeRequired, blobUploadLimit?, contact}
+
+auth and writes
+  POST /xrpc/com.atproto.server.createSession
+       {"identifier": "<handle|did>", "password": "<password>"}
+       -> {did, handle, accessJwt, refreshJwt, active}
+  POST /xrpc/com.atproto.server.refreshSession   (Authorization: Bearer <refreshJwt>)
+  POST /xrpc/com.atproto.repo.uploadBlob         (auth; Content-Type: <mime>; body = bytes)
+       -> {blob: {"$type":"blob","ref":{"$link":"<cid>"},"mimeType":<mime>,"size":<n>}}
+  POST /xrpc/com.atproto.repo.createRecord
+       {"repo": <did>, "collection": <nsid>, "record": {...}}     (PDS picks rkey)
+       -> {uri, cid}
+  POST /xrpc/com.atproto.repo.putRecord
+       {"repo": <did>, "collection": <nsid>, "rkey": <rkey>, "record": {...}}
+       -> {uri, cid}            (creates or replaces)
+  POST /xrpc/com.atproto.repo.deleteRecord
+       {"repo": <did>, "collection": <nsid>, "rkey": <rkey>}
+  POST /xrpc/com.atproto.identity.updateHandle
+       {"handle": "<new handle>"}    (auth; must resolve to your DID)
+  POST /xrpc/com.atproto.server.createAccount
+       {"handle","email","password","inviteCode"?} -> session + did + didDoc
+
+on our PDS (pds.argestes.science)
+---------------------------------
+  did:web:pds.argestes.science · handle domains: .argestes.science ·
+  inviteCodeRequired: true · blobUploadLimit: 314572800 (300 MiB).
+  Handles: <name>.argestes.science (3-18 chars) or an external handle that
+  resolves to the DID (e.g. argestes.science).
+
+CIDs and proofs
+---------------
+- record CID = CIDv1 (dag-cbor, sha2-256) of the record's canonical DAG-CBOR.
+  Verify with argestes-core: verify_record_cid(json, cid).
+- blob CID = CIDv1 (raw, sha2-256) of the bytes: verify_raw_cid(bytes, cid).
+- sync.getRepo CARs and sync.getRecord proof CARs: parse_repo_diff,
+  proof_record, verify_inclusion_proof, verify_absence_proof in argestes-core.
+  The engine is served to the browser as an ES module at
+  https://argestes.science/engine/argestes_core.js
+  (+ argestes_core_bg.wasm); it can be imported in Node too.
+
+record conventions
+------------------
+collection   net.bisks.protoxiv.paper    papers (protoxiv-compatible)
+             science.argestes.shard      search shard buckets (AKXS1)
+             science.argestes.peer       peer bookkeeping
+             science.argestes.witness    witness records
+AT-URI       at://<did>/<collection>/<rkey>
+rkey         any valid record key. New papers conventionally get a TID; shards
+             use "b000" .. "b255" (bucket number, zero-padded).
