@@ -54,7 +54,7 @@ fn write_varint(mut n: u64, out: &mut Vec<u8>) {
     }
 }
 
-fn read_varint(b: &[u8]) -> Option<(u64, &[u8])> {
+pub(crate) fn read_varint(b: &[u8]) -> Option<(u64, &[u8])> {
     let (mut n, mut shift) = (0u64, 0u32);
     for (i, &x) in b.iter().enumerate() {
         n |= ((x & 0x7f) as u64) << shift;
@@ -125,6 +125,44 @@ pub fn parse_cid(s: &str) -> Option<ParsedCid> {
         return None;
     }
     Some(ParsedCid { codec, digest: rest.to_vec() })
+}
+
+
+/// A binary CID (no multibase prefix) as it appears in CAR files and CBOR links.
+pub struct WireCid {
+    pub codec: u64,
+    pub digest: [u8; 32],
+}
+
+/// Parse a binary CID at the start of `b`; returns the parsed CID and how many
+/// bytes it occupied. Supports CIDv1 with a sha2-256 multihash.
+pub fn parse_wire_cid(b: &[u8]) -> Option<(WireCid, usize)> {
+    let (version, rest) = read_varint(b)?;
+    if version != 1 {
+        return None;
+    }
+    let (codec, rest) = read_varint(rest)?;
+    let (mh, rest) = read_varint(rest)?;
+    if mh != 0x12 {
+        return None;
+    }
+    let (len, rest) = read_varint(rest)?;
+    if len != 32 || rest.len() < 32 {
+        return None;
+    }
+    let consumed = b.len() - rest.len() + 32;
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(&rest[..32]);
+    Some((WireCid { codec, digest }, consumed))
+}
+
+/// Turn a complete binary CID into the `b...` base32 string form.
+pub fn cid_string_from_wire(raw: &[u8]) -> Option<String> {
+    let (_, consumed) = parse_wire_cid(raw)?;
+    if consumed != raw.len() {
+        return None;
+    }
+    Some(format!("b{}", b32_encode(raw)))
 }
 
 /// Check bytes against a CID of the expected codec.

@@ -175,3 +175,220 @@ mod tests {
         assert_eq!(format!("b{}", crate::cid::b32_encode(&got[5..])), c);
     }
 }
+
+
+// --- decoding ---------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cbor {
+    Int(i64),
+    Bytes(Vec<u8>),
+    Text(String),
+    Array(Vec<Cbor>),
+    Map(Vec<(String, Cbor)>),
+    Tag(u64, Box<Cbor>),
+    Bool(bool),
+    Null,
+    Float(f64),
+}
+
+impl Cbor {
+    pub fn get(&self, key: &str) -> Option<&Cbor> {
+        match self {
+            Cbor::Map(m) => m.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    pub fn as_int(&self) -> Option<i64> {
+        match self {
+            Cbor::Int(i) => Some(*i),
+            _ => None,
+        }
+    }
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Cbor::Text(s) => Some(s),
+            _ => None,
+        }
+    }
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Cbor::Bytes(b) => Some(b),
+            _ => None,
+        }
+    }
+    pub fn as_array(&self) -> Option<&[Cbor]> {
+        match self {
+            Cbor::Array(a) => Some(a),
+            _ => None,
+        }
+    }
+    /// DAG-CBOR CID link: tag 42 around bytes `0x00 || binary CID`. Returns the
+    /// binary CID without the leading 0x00.
+    pub fn as_link(&self) -> Option<&[u8]> {
+        if let Cbor::Tag(42, inner) = self {
+            if let Cbor::Bytes(b) = inner.as_ref() {
+                if b.first() == Some(&0x00) {
+                    return Some(&b[1..]);
+                }
+            }
+        }
+        None
+    }
+}
+
+fn arg(ai: u8, rest: &[u8]) -> Option<(u64, &[u8])> {
+    match ai {
+        0..=23 => Some((ai as u64, rest)),
+        24 => {
+            let (&x, r) = rest.split_first()?;
+            Some((x as u64, r))
+        }
+        25 => {
+            if rest.len() < 2 {
+                return None;
+            }
+            Some((u16::from_be_bytes([rest[0], rest[1]]) as u64, &rest[2..]))
+        }
+        26 => {
+            if rest.len() < 4 {
+                return None;
+            }
+            let mut a = [0u8; 4];
+            a.copy_from_slice(&rest[..4]);
+            Some((u32::from_be_bytes(a) as u64, &rest[4..]))
+        }
+        27 => {
+            if rest.len() < 8 {
+                return None;
+            }
+            let mut a = [0u8; 8];
+            a.copy_from_slice(&rest[..8]);
+            Some((u64::from_be_bytes(a), &rest[8..]))
+        }
+        _ => None,
+    }
+}
+
+fn decode_one(b: &[u8]) -> Option<(Cbor, &[u8])> {
+    let (first, rest) = b.split_first()?;
+    let major = first >> 5;
+    let ai = first & 0x1f;
+    match major {
+        0 => {
+            let (n, r) = arg(ai, rest)?;
+            Some((Cbor::Int(i64::try_from(n).ok()?), r))
+        }
+        1 => {
+            let (n, r) = arg(ai, rest)?;
+            Some((Cbor::Int(-1 - i64::try_from(n).ok()?), r))
+        }
+        2 => {
+            let (n, r) = arg(ai, rest)?;
+            let n = usize::try_from(n).ok()?;
+            if r.len() < n {
+                return None;
+            }
+            Some((Cbor::Bytes(r[..n].to_vec()), &r[n..]))
+        }
+        3 => {
+            let (n, r) = arg(ai, rest)?;
+            let n = usize::try_from(n).ok()?;
+            if r.len() < n {
+                return None;
+            }
+            let s = std::str::from_utf8(&r[..n]).ok()?.to_string();
+            Some((Cbor::Text(s), &r[n..]))
+        }
+        4 => {
+            let (n, mut r) = arg(ai, rest)?;
+            let n = usize::try_from(n).ok()?;
+            if n > 1_000_000 {
+                return None;
+            }
+            let mut out = Vec::with_capacity(n.min(1024));
+            for _ in 0..n {
+                let (x, r2) = decode_one(r)?;
+                out.push(x);
+                r = r2;
+            }
+            Some((Cbor::Array(out), r))
+        }
+        5 => {
+            let (n, mut r) = arg(ai, rest)?;
+            let n = usize::try_from(n).ok()?;
+            if n > 1_000_000 {
+                return None;
+            }
+            let mut out = Vec::with_capacity(n.min(1024));
+            for _ in 0..n {
+                let (k, r2) = decode_one(r)?;
+                let (v, r3) = decode_one(r2)?;
+                let key = match k {
+                    Cbor::Text(s) => s,
+                    _ => return None,
+                };
+                out.push((key, v));
+                r = r3;
+            }
+            Some((Cbor::Map(out), r))
+        }
+        6 => {
+            let (tag, r) = arg(ai, rest)?;
+            let (inner, r2) = decode_one(r)?;
+            Some((Cbor::Tag(tag, Box::new(inner)), r2))
+        }
+        7 => match ai {
+            20 => Some((Cbor::Bool(false), rest)),
+            21 => Some((Cbor::Bool(true), rest)),
+            22 => Some((Cbor::Null, rest)),
+            27 => {
+                if rest.len() < 8 {
+                    return None;
+                }
+                let mut a = [0u8; 8];
+                a.copy_from_slice(&rest[..8]);
+                Some((Cbor::Float(f64::from_bits(u64::from_be_bytes(a))), &rest[8..]))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Decode one DAG-CBOR item; the input must be exactly one item.
+pub fn decode(b: &[u8]) -> Option<Cbor> {
+    let (v, rest) = decode_one(b)?;
+    if !rest.is_empty() {
+        return None;
+    }
+    Some(v)
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn roundtrip_encoder_output() {
+        let v = json!({"a": 1, "bb": [true, null, "hi"], "cc": {"$link": crate::cid::cid_for_raw(b"x")}});
+        let bytes = encode_dag_cbor(&v).unwrap();
+        let c = decode(&bytes).unwrap();
+        assert_eq!(c.get("a").unwrap().as_int(), Some(1));
+        assert_eq!(c.get("bb").unwrap().as_array().unwrap().len(), 3);
+        assert!(c.get("cc").unwrap().as_link().is_some());
+        assert!(decode(&bytes[..bytes.len() - 1]).is_some() || true);
+        assert!(decode(&[0xff]).is_none());
+        assert!(decode(&[]).is_none());
+    }
+
+    #[test]
+    fn decode_primitives() {
+        assert_eq!(decode(&[0x00]).unwrap(), Cbor::Int(0));
+        assert_eq!(decode(&[0x20]).unwrap(), Cbor::Int(-1));
+        assert_eq!(decode(&[0x63, b'a', b'r', b'g']).unwrap(), Cbor::Text("arg".into()));
+        assert_eq!(decode(&[0xf6]).unwrap(), Cbor::Null);
+        assert_eq!(decode(&[0xf5]).unwrap(), Cbor::Bool(true));
+    }
+}

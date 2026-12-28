@@ -4,9 +4,11 @@
 //! CID parsing/verification (sha-256, base32), canonical DAG-CBOR encoding so
 //! a record's CID can be checked against the PDS's claim, and a BM25 index.
 
+mod car;
 mod cbor;
 mod cid;
 mod index;
+mod proof;
 
 use wasm_bindgen::prelude::*;
 
@@ -48,4 +50,42 @@ pub fn verify_record_cid(value_json: &str, cid: &str) -> bool {
 #[wasm_bindgen]
 pub fn encode_dag_cbor_json(value_json: &str) -> Option<Vec<u8>> {
     serde_json::from_str::<serde_json::Value>(value_json).ok().and_then(|v| cbor::encode_dag_cbor(&v))
+}
+
+/// Verify a `com.atproto.sync.getRecord` CAR proves `key` maps to
+/// `expected_value_cid` under the commit root (and the record block is present).
+#[wasm_bindgen]
+pub fn verify_inclusion_proof(car_bytes: &[u8], key: &str, expected_value_cid: &str) -> bool {
+    match proof::parse_proof(car_bytes) {
+        Some(p) => match proof::mst_walk(&p.car, &p.data_root, key) {
+            proof::Walk::Found(v) => v == expected_value_cid && p.car.get(&v).is_some(),
+            _ => false,
+        },
+        None => false,
+    }
+}
+
+/// Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
+#[wasm_bindgen]
+pub fn verify_absence_proof(car_bytes: &[u8], key: &str) -> bool {
+    match proof::parse_proof(car_bytes) {
+        Some(p) => matches!(proof::mst_walk(&p.car, &p.data_root, key), proof::Walk::Absent),
+        None => false,
+    }
+}
+
+/// Summary of a proof CAR as JSON, or "{}" if it does not parse.
+#[wasm_bindgen]
+pub fn proof_summary(car_bytes: &[u8]) -> String {
+    match proof::parse_proof(car_bytes) {
+        Some(p) => serde_json::json!({
+            "did": p.did,
+            "rev": p.rev,
+            "commit": p.commit_cid,
+            "root": p.data_root,
+            "blocks": p.car.blocks.len(),
+        })
+        .to_string(),
+        None => "{}".to_string(),
+    }
 }

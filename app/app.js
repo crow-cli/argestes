@@ -2,7 +2,7 @@
 // WASM search index and CID verification. Everything is client-side; the
 // server only hands out the page.
 import { COLLECTION, pdsBase, setPdsBase, listPapers, listRepos, describeRepo,
-         listRecords, getRecord, resolveIdentity, toPaper, fetchAsset,
+         listRecords, getRecord, getProofCar, resolveIdentity, toPaper, fetchAsset,
          resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
 import { renderTypst } from "./lib/typst.js";
 import { engine } from "./lib/engine.js";
@@ -200,6 +200,7 @@ async function renderPaper(did, rkey) {
       <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
         ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}
         ${verifyChip}
+        <span id="proofbox"></span>
         ${assetNames.length?`<span class="chip">${assetNames.length} asset${assetNames.length===1?"":"s"}</span>`:""}</div>
       <div class="uri">${esc(p.uri)}</div>
       <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
@@ -224,6 +225,21 @@ async function renderPaper(did, rkey) {
   $("tabRender").onclick=()=>show("render");
   $("tabSource").onclick=()=>show("source");
   $("tabJson").onclick=()=>show("json");
+  // MST inclusion proof: sync.getRecord CAR -> verified against the commit root.
+  if (eng && p.cid) {
+    (async () => {
+      const box = $("proofbox");
+      try {
+        const car = await getProofCar(p.did, COLLECTION, p.rkey);
+        const ok = eng.verify_inclusion_proof(car, COLLECTION + "/" + p.rkey, p.cid);
+        box.innerHTML = ok
+          ? `<span class="chip ok" title="MST inclusion proof against the repo commit root">mst proof ✓</span>`
+          : `<span class="chip bad" title="MST inclusion proof failed">mst proof ✗</span>`;
+      } catch (e) {
+        box.innerHTML = `<span class="chip" title="${esc(e.message || e)}">no proof</span>`;
+      }
+    })();
+  }
   try {
     const files = await filesPromise;
     await renderTypst(p.typst, $("render"), { files, key: p.did + "/" + p.rkey });

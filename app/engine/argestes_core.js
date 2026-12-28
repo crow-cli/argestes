@@ -136,6 +136,60 @@ export function encode_dag_cbor_json(value_json) {
 }
 
 /**
+ * Summary of a proof CAR as JSON, or "{}" if it does not parse.
+ * @param {Uint8Array} car_bytes
+ * @returns {string}
+ */
+export function proof_summary(car_bytes) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.proof_summary(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
+ * @param {Uint8Array} car_bytes
+ * @param {string} key
+ * @returns {boolean}
+ */
+export function verify_absence_proof(car_bytes, key) {
+    const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.verify_absence_proof(ptr0, len0, ptr1, len1);
+    return ret !== 0;
+}
+
+/**
+ * Verify a `com.atproto.sync.getRecord` CAR proves `key` maps to
+ * `expected_value_cid` under the commit root (and the record block is present).
+ * @param {Uint8Array} car_bytes
+ * @param {string} key
+ * @param {string} expected_value_cid
+ * @returns {boolean}
+ */
+export function verify_inclusion_proof(car_bytes, key, expected_value_cid) {
+    const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(expected_value_cid, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.verify_inclusion_proof(ptr0, len0, ptr1, len1, ptr2, len2);
+    return ret !== 0;
+}
+
+/**
  * Verify blob bytes against a raw-codec CID.
  * @param {Uint8Array} data
  * @param {string} cid

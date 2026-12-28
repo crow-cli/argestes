@@ -89,6 +89,16 @@ export async function getRecord(did, collection, rkey) {
   return getJson(`${id.pds}/xrpc/com.atproto.repo.getRecord?${q}`);
 }
 
+// MST proof CAR for a record: com.atproto.sync.getRecord returns the commit +
+// the MST path + the record block. Verified in the WASM engine.
+export async function getProofCar(did, collection, rkey) {
+  const id = await resolveIdentity(did);
+  const q = new URLSearchParams({ did, collection, rkey });
+  const res = await fetch(`${id.pds}/xrpc/com.atproto.sync.getRecord?${q}`);
+  if (!res.ok) throw new Error(`${res.status} getRecord proof ${collection}/${rkey}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 // Assets: path -> typed blob ({ref:{$link}, mimeType, size}) or external
 // ({url}). Normalised to the compact shape the renderer fetches.
 export function normAssets(a) {

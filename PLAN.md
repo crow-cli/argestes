@@ -47,10 +47,10 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
   - **verify**: playwright sign-in flow sees own repo and papers. — done 2026-12-28: my repo → thomas.test, 2 records; papers list reloaded (5 docs)
 
 ## Phase 5 — MST proofs (M1b)
-- [ ] **5.1** CAR parser (varint header, block iteration) + DAG-CBOR decoder in Rust.
-  - **verify**: decode a real `sync.getRecord` proof CAR from dev PDS; root commit CIDs verify.
-- [ ] **5.2** `verify_inclusion_proof(root_cid, car_bytes, key, expected_value_cid)` and `verify_absence_proof(root_cid, car_bytes, key)`.
-  - **verify**: real getRecord proof true; absent rkey absence proof true; flip a byte / wrong key → false.
+- [x] **5.1** CAR parser (varint header, block iteration) + DAG-CBOR decoder in Rust.
+  - **verify**: decode a real `sync.getRecord` proof CAR from dev PDS; root commit CIDs verify. — done 2026-12-28: `engine/src/car.rs` (validates every block's sha-256 against its CID, `get(cid)`) + `engine/src/cbor.rs` (`Cbor` enum, `decode`, tag-42 links); tests/fixtures/proof-{inclusion,absence}.car are real `sync.getRecord` CARs from the dev PDS, commit root `did:plc:r6hrr…` decoded, all blocks hash-check.
+- [x] **5.2** `verify_inclusion_proof(root_cid, car_bytes, key, expected_value_cid)` and `verify_absence_proof(root_cid, car_bytes, key)`.
+  - **verify**: real getRecord proof true; absent rkey absence proof true; flip a byte / wrong key → false. — done 2026-12-28: `engine/src/proof.rs` (`mst_walk` over the atproto MST: `p`/`k`/`t`/`l`, layer = leading-zero bits of sha-256 in 2-bit steps); wasm exports `verify_inclusion_proof`, `verify_absence_proof`, `proof_summary`; `cargo test` 17 unit + 2 fixture + 2 proof tests pass (real inclusion/absence CARs true, tampered value/byte false); browser paper page shows `mst proof ✓` (getProofCar → wasm), console errors []
 
 ## Phase 6 — HOSTING (do at the END, after local dev; see TODO.md)
 - [ ] **6.1** Cloudflare Registrar: create registrant contact (BLOCKED: needs user's real name/street/city/state/zip/country/phone/email — ask user), buy `argestes.science` ($10.18/yr), auto-renew.

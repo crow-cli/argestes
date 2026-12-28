@@ -35,6 +35,22 @@ export function cid_for_raw(data: Uint8Array): string;
 export function encode_dag_cbor_json(value_json: string): Uint8Array | undefined;
 
 /**
+ * Summary of a proof CAR as JSON, or "{}" if it does not parse.
+ */
+export function proof_summary(car_bytes: Uint8Array): string;
+
+/**
+ * Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
+ */
+export function verify_absence_proof(car_bytes: Uint8Array, key: string): boolean;
+
+/**
+ * Verify a `com.atproto.sync.getRecord` CAR proves `key` maps to
+ * `expected_value_cid` under the commit root (and the record block is present).
+ */
+export function verify_inclusion_proof(car_bytes: Uint8Array, key: string, expected_value_cid: string): boolean;
+
+/**
  * Verify blob bytes against a raw-codec CID.
  */
 export function verify_raw_cid(data: Uint8Array, cid: string): boolean;
@@ -49,11 +65,6 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
-    readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
-    readonly cid_for_raw: (a: number, b: number) => [number, number];
-    readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
-    readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;
-    readonly verify_record_cid: (a: number, b: number, c: number, d: number) => number;
     readonly __wbg_searchindex_free: (a: number, b: number) => void;
     readonly searchindex_add_doc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly searchindex_clear: (a: number) => void;
@@ -61,6 +72,14 @@ export interface InitOutput {
     readonly searchindex_new: () => number;
     readonly searchindex_search: (a: number, b: number, c: number, d: number) => [number, number];
     readonly searchindex_term_count: (a: number) => number;
+    readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
+    readonly cid_for_raw: (a: number, b: number) => [number, number];
+    readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
+    readonly proof_summary: (a: number, b: number) => [number, number];
+    readonly verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
+    readonly verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;
+    readonly verify_record_cid: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

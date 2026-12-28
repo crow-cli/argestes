@@ -15,10 +15,10 @@ preprint viewer + client-side search engine on atproto.
 - [x] CID: sha-256 CIDv1 base32 for raw + dag-cbor; parse/verify CIDs — done 2026-12-28 (cargo test)
 - [x] DAG-CBOR canonical encoder (json→bytes; `$link`, blob) so a record's CID can be verified against the PDS's cid — done 2026-12-28: verifies real PDS record cids
 - [x] raw blob CID verification — done 2026-12-28: seeded PNG blob matches
-- [ ] CAR parser (varint header + blocks) in Rust
-- [ ] DAG-CBOR decoder in Rust
-- [ ] MST inclusion proof verification: `sync.getRecord` CAR → root commit → path → record cid (accept: real proof verifies, tampered proof fails)
-- [ ] MST absence proof verification
+- [x] CAR parser (varint header + blocks) in Rust — done 2026-12-28: `car.rs`, every block sha-256 checked against its CID
+- [x] DAG-CBOR decoder in Rust — done 2026-12-28: `cbor.rs` (`Cbor` enum + `decode` + tag-42 links)
+- [x] MST inclusion proof verification: `sync.getRecord` CAR → root commit → path → record cid (accept: real proof verifies, tampered proof fails) — done 2026-12-28: `proof.rs` + wasm, real proof true, tampered false, browser chip `mst proof ✓`
+- [x] MST absence proof verification — done 2026-12-28: `verify_absence_proof`, real absence CAR true, wrong key false
 - [x] tokenizer + postings + BM25 search index (addDoc, search) — done 2026-12-28: wasm, 5 docs / 2997 terms, blob query 0.5 ms
 - [ ] persist index locally (IndexedDB) — warm start
 - [ ] delta crawl: getLatestCommit → getRepo?since → index new records (M3)
