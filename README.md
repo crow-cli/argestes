@@ -210,7 +210,10 @@ your agent these instructions" prompt) and can browse the static seed snapshot
 `https://argestes.science/llms.txt` (+ `/llms/{atproto,publishing,search,accounts}.txt`).
 The project runs its own PDS at `pds.argestes.science` (cocoon 0.17.1 on the
 droplet, SQLite, handle domain `.argestes.science`, Caddy on-demand TLS) with
-the account `argestes.science` (`did:plc:piabfqheoffltbaii6c4gm2y`). See `PLAN.md` for the ticked checklist and
+the account `argestes.science` (`did:plc:piabfqheoffltbaii6c4gm2y`). On
+Bluesky it is `@argestes.science`: profile record (banner `app/assets/banner.jpg`,
+avatar from the logo), and a hello-world post with a link card
+(`app/assets/card.jpg`). See `PLAN.md` for the ticked checklist and
 `docs/architecture.md` §11 for what is actually built and the honest gaps.
 
 Deploy the static client to the droplet: `bash scripts/deploy.sh` (rsyncs
