@@ -1,5 +1,10 @@
 search: no server, the index lives in the PDSes
 ===============================================
+Easiest: the CLI builds this index for you.
+
+    argestes search "merkle proof" --all --pds https://pds.argestes.science
+    argestes search wind --repo argestes.science --json
+
 Two layers, both client-side.
 
 1. local index (always)

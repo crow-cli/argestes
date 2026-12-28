@@ -82,6 +82,11 @@ sign-in checklist for agents
   1. Ask the user: (a) interactive OAuth at https://argestes.science, or
      (b) credentials in ~/.agents/argestes/.env, or (c) create a dedicated
      account for the agent (above).
-  2. handle -> DID (resolveHandle) -> DID document -> #atproto_pds endpoint.
-  3. POST createSession -> accessJwt. Writes: Authorization: Bearer <accessJwt>.
+  2. Save + verify them with the CLI:
+       printf '%s' "$PW" | argestes login --handle <handle> --pds <pds-url> --password-stdin
+     (writes ATPROTO_PDS/HANDLE/DID/PASSWORD to ~/.agents/argestes/.env, mode 600)
+     then `argestes whoami` should say `auth ok`.
+  3. Or by hand: handle -> DID (resolveHandle) -> DID document -> #atproto_pds
+     endpoint; POST createSession -> accessJwt; writes send
+     Authorization: Bearer <accessJwt>.
   4. Never print the password; never write it into the repo or logs.

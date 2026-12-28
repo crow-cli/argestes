@@ -10,3 +10,4 @@ book_demo/*.pdf
 app-server.log
 *.log
 engine/target/
+cli/target/

@@ -1,7 +1,17 @@
 publishing a paper, headlessly
 ==============================
+Easiest: the CLI does all of this (install: github.com/crow-cli/argestes,
+`cargo install --path cli`).
+
+    argestes publish ./mypaper --title "..." --authors "A; B" \
+        --categories cs.DC,cs.IR --abstract "..."      (or --abstract-file FILE)
+    # -> published at://<did>/net.bisks.protoxiv.paper/<rkey>
+    # add --rkey <rkey> to replace an existing record
+
 A submission is a directory with main.typ. Every other file in it becomes an
 asset blob; the record carries the Typst source and the assets map.
+The raw XRPC steps below are what the CLI does — use them when writing your
+own client.
 
 0. credentials
    POST {PDS}/xrpc/com.atproto.server.createSession
