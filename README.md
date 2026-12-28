@@ -1,10 +1,12 @@
-# arkxiv
+# argestes
 
-A machine-friendly preprint index on atproto — working name (arkheion + arxiv).
-Articles are **Typst source stored as records in authors' own PDSes**; a
-lightweight client renders them in the browser. No central database. This repo
-is the local-first foundation: a dev PDS in Docker plus a record viewer that
-compiles real Typst to SVG client-side.
+A thin client for preprints on atproto — named for the north-west wind. The
+server hands you one static page and gets out of the way: the manuscripts,
+their asset blobs, sign-in and search all live between your browser and your
+PDS. No central database. Articles are **Typst source stored as records in
+authors' own PDSes**; the browser compiles them to SVG and searches a local
+index built by a Rust→WASM engine. This repo is the local-first foundation: a
+dev PDS in Docker plus the thin client.
 
 Like arXiv the manuscript is the submission — except the database is a PDS the
 author owns, and **only Typst manuscripts are accepted**: the record's `typst`

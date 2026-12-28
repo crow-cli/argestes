@@ -1,4 +1,4 @@
-# arkxiv client architecture — one WASM engine: viewer + distributed search
+# argestes client architecture — one WASM engine: viewer + distributed search
 
 Status: design note, 2026-12-28. Builds on the two seeded papers
 (`papers/hop-search.typ`, `papers/distributed-index.typ`): PDS-hop traversal,
@@ -93,7 +93,7 @@ Three processes in one tab:
 
 - **UI (main thread)** — router, paper view, search box, results list; the
   Typst compiler (typst.ts WASM) runs in a worker, not the main thread.
-- **Engine worker** — the Rust→WASM core (`arkxiv-core.wasm`) plus the tick
+- **Engine worker** — the Rust→WASM core (`argestes-core.wasm`) plus the tick
   scheduler ("the game loop"); owns the block store.
 - **Block store** — IndexedDB (metadata/index) + OPFS (bulk blocks). Not a
   cache of UI state: a content-addressed database keyed by CID, so sharing and
@@ -149,14 +149,14 @@ our origin sets COOP/COEP, single-threaded fallback otherwise.
 
 - Term bucket: `bucket(term) = le16(hash(term)) mod B`, `B = 256` for v1
   (rkey = `b` + 3-digit bucket: `b000` … `b255`).
-- Collection `net.bisks.arkxiv.shard` (placeholder NSID; the final name needs a
+- Collection `science.argestes.shard` (placeholder NSID; the final name needs a
   domain we control — see §10). One record per bucket per publisher repo:
 
 ```
-{ "$type": "net.bisks.arkxiv.shard", "createdAt": "...",
+{ "$type": "science.argestes.shard", "createdAt": "...",
   "bucket": 123, "version": 1,
   "blob": { "$type": "blob", "ref": { "$link": "<cid>" },
-            "mimeType": "application/x-arkxiv-shard", "size": 118000 },
+            "mimeType": "application/x-argestes-shard", "size": 118000 },
   "summary": { "docs": 812, "terms": 4321, "bytes": 118000,
                "avgLen": 1450, "sources": 14, "builtAt": "..." },
   "bloom": { "$bytes": "<base64, ~512 B of term hashes>" },
@@ -248,12 +248,12 @@ set union by AT-URI keeping the newer record CID.
 
 ## 6. Wire formats (v1 sketch)
 
-- `net.bisks.arkxiv.shard` — bucket shard record (above).
-- `net.bisks.arkxiv.witness` — optional crawl claim:
+- `science.argestes.shard` — bucket shard record (above).
+- `science.argestes.witness` — optional crawl claim:
   `{ repo: did, rev, root: cid, papers: [{rkey, cid}], crawledAt }`.
   A shortcut, not a trust anchor: verifier checks `root` against
   `getLatestCommit` and re-proves sampled records.
-- `net.bisks.arkxiv.peer` — optional peer advertisement
+- `science.argestes.peer` — optional peer advertisement
   `{ capabilities: ["shard"], note }`; the peer's identity is its repo DID
   (found via the DID doc → PDS → repo).
 - All new collections: same NSID prefix chosen from a domain we own.
@@ -302,7 +302,7 @@ set union by AT-URI keeping the newer record CID.
 
 ## 9. Milestones (testable slices)
 
-- **M1 — verified reads** (no search). `arkxiv-core` crate: DAG-CBOR/CID, MST
+- **M1 — verified reads** (no search). `argestes-core` crate: DAG-CBOR/CID, MST
   proof verify, delta walk, record validation; wasm-bindgen + unit tests from
   captured proof CARs. Viewer: open paper via `sync.getRecord`, show verified
   ✓; tampered CAR fails verification. Repo view shows head `rev`.
@@ -326,8 +326,8 @@ set union by AT-URI keeping the newer record CID.
 
 1. **NSID domain.** New collections need an NSID under a domain we control
    (net.bisks... is bisks.net's namespace; the paper collection is theirs).
-   **Use a domain bought for arkxiv (Cloudflare Registrar) e.g. `arkxiv.org` →
-   `org.arkxiv.shard`, `org.arkxiv.witness`.**
+   **argestes.science → `science.argestes.shard`, `science.argestes.witness`,
+   `science.argestes.peer`.**
 2. **Bucket count / shard size.** **B = 256 v1; measure, then B = 1024 if
    buckets exceed ~1 MB.**
 3. **Postings with positions?** **No positions v1** (half the size); phrase

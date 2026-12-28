@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""arkxiv submission: publish a Typst manuscript directory to a PDS.
+"""argestes submission: publish a Typst manuscript directory to a PDS.
 
 Like arXiv, a submission is a directory with a root manuscript file; unlike
-arXiv, the database is an atproto repository the author owns. arkxiv accepts
+arXiv, the database is an atproto repository the author owns. argestes accepts
 only Typst manuscripts: the directory must contain `main.typ`. Every other file
 in the directory (figures, .csv/.json data, included .typ chapters) is uploaded
 as an atproto blob and referenced from the record's `assets` map, exactly as
@@ -23,7 +23,7 @@ COLLECTION = "net.bisks.protoxiv.paper"
 ACCTS = ROOT / "pds" / "accounts.json"
 
 def fail(msg):
-    sys.exit(f"arkxiv submit: {msg}")
+    sys.exit(f"argestes submit: {msg}")
 
 def collect_assets(d: Path):
     """Every file under d except main.typ, as (record path, local path)."""
@@ -40,7 +40,7 @@ def collect_assets(d: Path):
     return out
 
 async def main():
-    ap = argparse.ArgumentParser(description="submit a Typst manuscript to arkxiv (PDS-backed)")
+    ap = argparse.ArgumentParser(description="submit a Typst manuscript to argestes (PDS-backed)")
     ap.add_argument("dir", help="manuscript directory containing main.typ")
     ap.add_argument("--handle", required=True, help="author account handle, e.g. alice.test")
     ap.add_argument("--title", required=True)
@@ -59,7 +59,7 @@ async def main():
     if not main_typ.is_file():
         typ_files = sorted(p.name for p in d.glob("*.typ"))
         hint = f" (found {', '.join(typ_files)})" if typ_files else ""
-        fail(f"arkxiv accepts only Typst manuscripts: put the root file at main.typ{hint}")
+        fail(f"argestes accepts only Typst manuscripts: put the root file at main.typ{hint}")
 
     abstract = Path(a.abstract_file).read_text().strip() if a.abstract_file else a.abstract
     authors = [s.strip() for s in a.authors.split(";") if s.strip()]

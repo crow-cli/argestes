@@ -7,7 +7,7 @@ const PLC = "https://plc.directory";
 // Default PDS follows the page host so the viewer works off-box (0.0.0.0 serve).
 export function pdsBase() {
   const def = `http://${location.hostname}:2583`;
-  return (localStorage.getItem("arkxiv:pds") || def).replace(/\/$/, "");
+  return (localStorage.getItem("argestes:pds") || def).replace(/\/$/, "");
 }
 // DID docs from the dev PDS point at localhost; rewrite to the page host when
 // viewing from another machine.
@@ -16,7 +16,7 @@ function localize(url) {
   return url.replace(/^(https?:\/\/)localhost(:\d+)?/, `$1${location.hostname}$2`)
             .replace(/^(https?:\/\/)127\.0\.0\.1(:\d+)?/, `$1${location.hostname}$2`);
 }
-export function setPdsBase(u) { localStorage.setItem("arkxiv:pds", u.replace(/\/$/, "")); }
+export function setPdsBase(u) { localStorage.setItem("argestes:pds", u.replace(/\/$/, "")); }
 
 async function getJson(url) {
   const res = await fetch(url, { headers: { Accept: "application/json" } });

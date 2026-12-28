@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""arkxiv dev server: serves the static viewer AND a /render endpoint that
+"""argestes dev server: serves the static viewer AND a /render endpoint that
 compiles Typst -> self-contained themed HTML via the local typst CLI
 (--features html). This is the dev-time HTML path; it moves client-side when
 typst.ts WASM ships HTML serialization. Binds 0.0.0.0 so it is reachable off-box.
@@ -92,5 +92,5 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
-    print(f"arkxiv dev server on http://0.0.0.0:{PORT} (app + /render)")
+    print(f"argestes dev server on http://0.0.0.0:{PORT} (app + /render)")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

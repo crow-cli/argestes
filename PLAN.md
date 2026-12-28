@@ -1,0 +1,60 @@
+# PLAN — argestes local dev sprint
+
+## **DO NOT ASK USER FOR FEEDBACK — THIS IS THE USER FEEDBACK.**
+## **DO NOT ASK USER FOR NEXT STEPS — THESE ARE THE NEXT STEPS.**
+
+Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev is done).
+
+### Build & test commands
+- Engine host tests: `cd engine && cargo test`
+- Engine wasm build:
+  `cd engine && cargo build --release --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ../app/engine --out-name argestes_core target/wasm32-unknown-unknown/release/argestes_core.wasm`
+- Local site: `uv --project /home/thomas/.agents/skills/use-uv run python -m http.server 8081 --bind 0.0.0.0 --directory /home/thomas/projects/argestes/app`
+- Dev PDS: docker container `arkxiv-pds` on `http://localhost:2583` (accounts alice.test / bob.test / thomas.test in `pds/accounts.json`; papers seeded with `scripts/seed.py`)
+- Browser tests: playwright via `UV --project ~/.agents/skills/use-uv run python /tmp/argestes_test.py`
+
+---
+
+## Phase 1 — rebrand + plan files
+- [x] **1.1** Rename repo dir `arkxiv` → `argestes`; replace arkxiv branding in README, docs/architecture.md, app title/header/footer, scripts docstrings; keep reading `net.bisks.protoxiv.paper` (other people's NSID) and add `science.argestes.*` for new collections.
+  - **verify**: `git grep -in arkxiv` only shows historical/provenance mentions; page title says argestes. — done 2026-12-28: only PLAN/TODO mention arkxiv; app title/header = argestes; docs use science.argestes.*
+- [x] **1.2** Write `TODO.md` + `PLAN.md`; clear the old paused goal and `goal_start` the new one. — done 2026-12-28: goal_reset → goal_start status=active
+
+## Phase 2 — engine core (`engine/argestes-core`, M1a)
+- [ ] **2.1** Cargo crate: `wasm-bindgen`, `sha2`, `serde`, `serde_json`; module layout `cid`, `cbor`, `index`; `cargo test` on host.
+  - **verify**: `cargo test` passes.
+- [ ] **2.2** CID v1 (sha-256, base32 lower, no pad): `cid_for_raw(bytes)`, `cid_for_dag_cbor(bytes)`, `parse_cid(s)`, `verify_raw_cid(bytes, cid)`.
+  - **verify**: unit vectors — empty raw digest CID `bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku`; a seeded blob CID from dev PDS matches; wrong bytes → false.
+- [ ] **2.3** DAG-CBOR canonical encoder for JSON-ish records (`{ "$link": cid }` → tag 42 `0x00|cid bytes`; blob maps; map key order length-then-lex; int/float/string/bytes/bool/null) + `verify_record_cid(value_json, cid_str)`.
+  - **verify**: for all 5 seeded papers from dev PDS, `getRecord` returns a `cid`; `verify_record_cid(value, cid)` is true; mutate title → false.
+- [ ] **2.4** BM25 search index in WASM: `SearchIndex::new()`, `add_doc(did, rkey, title, text)`, `search(query, limit) -> JSON [{did,rkey,score}]`, `doc_count()`.
+  - **verify**: unit tests on toy corpus; in browser query `blob` ranks the Figures-as-Blobs paper first; warm query < 16 ms.
+- [ ] **2.5** wasm build wired into `app/engine/argestes_core.js` + `_bg.wasm`; `app/lib/engine.js` loads it with `new URL('../engine/argestes_core_bg.wasm', import.meta.url)`.
+  - **verify**: node/browser import works, exports present.
+
+## Phase 3 — argestes thin client (local)
+- [ ] **3.1** Rebrand UI (title, header, tagline, footer) to argestes; remove server `/render` dependency (drop HTML tab; everything client-side).
+  - **verify**: page loads from static server with no /render calls in console; titles say argestes.
+- [ ] **3.2** Search box backed by the WASM index: after crawling papers from the PDS, `add_doc` all; input calls `search`; result cards with score; status line shows docs/terms/latency; keep empty state.
+  - **verify**: playwright types `blob` → Figures-as-Blobs card; types nonsense → no match; console clean.
+- [ ] **3.3** Verified reads: when opening a paper, fetch `getRecord` (has `cid`), verify with WASM; show `verified ✓` chip; tampered value fails.
+  - **verify**: seeded paper shows verified ✓; a test that mutates the value yields ✗ (unit or page).
+
+## Phase 4 — sign-in with your PDS (local dev)
+- [ ] **4.1** `lib/pds.js`: `resolveHandle(handle)` via `com.atproto.identity.resolveHandle` on the configured PDS (or plc) → DID doc → PDS endpoint; `createSession(identifier, password)` → `{did, handle, accessJwt, refreshJwt}` stored in localStorage; `getSession()`, `logout()`.
+  - **verify**: sign in as `thomas.test` with the dev password against localhost:2583; header shows handle; reload keeps session; sign out clears.
+- [ ] **4.2** After sign-in: default repo view = own DID; list papers still reads the PDS.
+  - **verify**: playwright sign-in flow sees own repo and papers.
+
+## Phase 5 — MST proofs (M1b)
+- [ ] **5.1** CAR parser (varint header, block iteration) + DAG-CBOR decoder in Rust.
+  - **verify**: decode a real `sync.getRecord` proof CAR from dev PDS; root commit CIDs verify.
+- [ ] **5.2** `verify_inclusion_proof(root_cid, car_bytes, key, expected_value_cid)` and `verify_absence_proof(root_cid, car_bytes, key)`.
+  - **verify**: real getRecord proof true; absent rkey absence proof true; flip a byte / wrong key → false.
+
+## Phase 6 — HOSTING (do at the END, after local dev; see TODO.md)
+- [ ] **6.1** Cloudflare Registrar: create registrant contact (BLOCKED: needs user's real name/street/city/state/zip/country/phone/email — ask user), buy `argestes.science` ($10.18/yr), auto-renew.
+- [ ] **6.2** DNS zone + A @ → 45.55.154.67 (proxied) + www CNAME; SSL/TLS Full (strict) with a Cloudflare origin cert (or Caddy ACME).
+- [ ] **6.3** Droplet `argestes-science` (45.55.154.67, already created, caddy installed by cloud-init): Caddyfile serving `/var/www/argestes`; deploy script rsyncs `app/` and reloads caddy.
+- [ ] **6.4** Decide anonymous-visitor content story (default PDS / seed index records).
+- [ ] **6.5** Verify `https://argestes.science` from the public internet (DNS, cert, page, browser console clean); commit + report.
