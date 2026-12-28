@@ -8,18 +8,18 @@ preprint viewer + client-side search engine on atproto.
 
 ## Identity & repo
 - [x] rename repo arkxiv → argestes (dir, README, docs, app strings) — done 2026-12-28
-- [ ] new NSIDs under argestes.science: `science.argestes.shard`, `science.argestes.witness`, `science.argestes.peer`; keep reading `net.bisks.protoxiv.paper` for interop
+- [x] new NSIDs under argestes.science: `science.argestes.shard`, `science.argestes.witness`, `science.argestes.peer`; keep reading `net.bisks.protoxiv.paper` for interop — done 2026-12-28: `NSID` map in app/lib/pds.js + docs
 - [ ] keep docs/architecture.md current with what is actually built
 
 ## Engine (Rust → WASM, `engine/argestes-core`)
-- [ ] CID: sha-256 CIDv1 base32 for raw + dag-cbor; parse/verify CIDs
-- [ ] DAG-CBOR canonical encoder (json→bytes; `$link`, blob) so a record's CID can be verified against the PDS's cid
-- [ ] raw blob CID verification
+- [x] CID: sha-256 CIDv1 base32 for raw + dag-cbor; parse/verify CIDs — done 2026-12-28 (cargo test)
+- [x] DAG-CBOR canonical encoder (json→bytes; `$link`, blob) so a record's CID can be verified against the PDS's cid — done 2026-12-28: verifies real PDS record cids
+- [x] raw blob CID verification — done 2026-12-28: seeded PNG blob matches
 - [ ] CAR parser (varint header + blocks) in Rust
 - [ ] DAG-CBOR decoder in Rust
 - [ ] MST inclusion proof verification: `sync.getRecord` CAR → root commit → path → record cid (accept: real proof verifies, tampered proof fails)
 - [ ] MST absence proof verification
-- [ ] tokenizer + postings + BM25 search index (addDoc, search)
+- [x] tokenizer + postings + BM25 search index (addDoc, search) — done 2026-12-28: wasm, 5 docs / 2997 terms, blob query 0.5 ms
 - [ ] persist index locally (IndexedDB) — warm start
 - [ ] delta crawl: getLatestCommit → getRepo?since → index new records (M3)
 - [ ] shard format (AKXS1) + bucket records `science.argestes.shard` (M4)
@@ -28,18 +28,18 @@ preprint viewer + client-side search engine on atproto.
 
 ## Client (`app/`, static thin client — no server logic)
 - [x] local viewer exists: papers list, paper render via typst.ts WASM, assets from blobs, repo browser
-- [ ] argestes branding: title, header, tagline, footer; drop the server `/render` dependency (HTML tab)
-- [ ] search box powered by the WASM index (replaces JS substring filter), score shown, warm query < 16 ms
-- [ ] verified ✓ chip: `getRecord` cid verified via WASM
-- [ ] sign-in with PDS: handle → plc DID doc → PDS → createSession (app password); session in localStorage; sign out
-- [ ] after sign-in: own repo view; later publish index shards back to PDS
-- [ ] dev PDS bar (`localhost:2583`) kept for local development
+- [x] argestes branding: title, header, tagline, footer; drop the server `/render` dependency (HTML tab) — done 2026-12-28
+- [x] search box powered by the WASM index (replaces JS substring filter), score shown, warm query < 16 ms — done 2026-12-28 (0.50 ms)
+- [x] verified ✓ chip: `getRecord` cid verified via WASM — done 2026-12-28: cards + paper head, tamper fails
+- [x] sign-in with PDS: handle → plc DID doc → PDS → createSession (app password); session in localStorage; sign out — done 2026-12-28, verified in browser with thomas.test
+- [x] after sign-in: own repo view; later publish index shards back to PDS — done 2026-12-28; shard publishing still TODO under Engine
+- [x] dev PDS bar (`localhost:2583`) kept for local development — done 2026-12-28
 - [ ] small-screen / keyboard / accessibility pass
 
 ## Local dev & tests
-- [ ] local static server for `app/` + dev PDS at localhost:2583
-- [ ] playwright smoke: list, search via WASM, open paper, verified chip, sign-in with thomas.test
-- [ ] `cargo test` for the engine
+- [x] local static server for `app/` + dev PDS at localhost:2583 — done 2026-12-28: http.server 8081, PDS docker 2583
+- [x] playwright smoke: list, search via WASM, open paper, verified chip, sign-in with thomas.test — done 2026-12-28: console errors [], screenshots /tmp/argestes/
+- [x] `cargo test` for the engine — done 2026-12-28: 11 unit + 2 fixture tests pass
 
 ## Hosting (DEFERRED TO THE END — do not start until local dev is done)
 - [ ] buy argestes.science via Cloudflare Registrar API ($10.18/yr) — **blocked**: CF account has no registrant contact / address book entry; needs real name, street, city, state, zip, country, phone, email (POST /accounts/{id}/registrar/contacts accepts them). Ask user when local dev is done.

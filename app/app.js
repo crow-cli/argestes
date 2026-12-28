@@ -1,22 +1,50 @@
-// app.js — hash-routed viewer over a PDS. Views: papers list, paper (Typst
-// render), repo browser, raw record. Everything client-side; no backend.
+// app.js — argestes thin client: a hash-routed viewer over a PDS with a local
+// WASM search index and CID verification. Everything is client-side; the
+// server only hands out the page.
 import { COLLECTION, pdsBase, setPdsBase, listPapers, listRepos, describeRepo,
-         listRecords, getRecord, resolveIdentity, toPaper, fetchAsset } from "./lib/pds.js";
+         listRecords, getRecord, resolveIdentity, toPaper, fetchAsset,
+         resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
 import { renderTypst } from "./lib/typst.js";
+import { engine } from "./lib/engine.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const fmtDate = (ms) => ms ? new Date(ms).toISOString().slice(0,10) : "undated";
-function bytesToB64(bytes) {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 
 let papers = [];
 let loaded = false;
+let eng = null;         // argestes-core wasm module
+let index = null;       // WASM SearchIndex
+let indexMs = 0;
 const state = { query: "" };
+
+// --- the WASM engine + local index -------------------------------------------
+async function initEngine() {
+  try { eng = await engine(); }
+  catch (e) { console.error("argestes-core failed to load:", e); }
+}
+const engineReady = initEngine();
+
+function stripTypst(src) {
+  return String(src).replace(/\/\/[^\n]*/g, " ").replace(/[\\#][A-Za-z]+/g, " ");
+}
+
+function verifyPaper(p) {
+  if (!eng || !p.cid || !p.raw) return null;
+  try { return eng.verify_record_cid(JSON.stringify(p.raw), p.cid); }
+  catch (_) { return null; }
+}
+
+function buildIndex() {
+  if (!eng) return;
+  const t0 = performance.now();
+  index = new eng.SearchIndex();
+  for (const p of papers) {
+    p.verified = verifyPaper(p);
+    index.add_doc(p.did, p.rkey, p.title, p.abstract + " " + stripTypst(p.typst));
+  }
+  indexMs = performance.now() - t0;
+}
 
 // --- PDS config bar ----------------------------------------------------------
 function renderConfig() {
@@ -24,18 +52,60 @@ function renderConfig() {
   $("pdsForm").onsubmit = (e) => {
     e.preventDefault();
     setPdsBase($("pdsUrl").value.trim());
-    papers = []; loaded = false;
+    papers = []; loaded = false; index = null; state.query = "";
     route();
   };
 }
 
-// --- papers list -------------------------------------------------------------
+// --- sign-in (client-side; session stays in this browser) ---------------------
+function renderAuth() {
+  const box = $("auth");
+  if (!box) return;
+  const s = getSession();
+  if (s) {
+    box.innerHTML = `<span class="session">signed in as <strong>@${esc(s.handle || s.did)}</strong></span>
+      <a class="ghost-link" href="#/repo/${esc(s.did)}">my repo</a>
+      <button class="ghost" id="signout">sign out</button>`;
+    $("signout").onclick = () => { clearSession(); renderAuth(); };
+    return;
+  }
+  box.innerHTML = `<form id="signinForm" class="authform">
+      <input id="sHandle" spellcheck="false" placeholder="handle or did" autocomplete="username"/>
+      <input id="sPass" type="password" placeholder="app password" autocomplete="current-password"/>
+      <button class="ghost" type="submit">sign in</button>
+      <span class="autherr" id="authErr"></span>
+    </form>`;
+  $("signinForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const h = $("sHandle").value.trim(), pw = $("sPass").value;
+    const err = $("authErr");
+    err.textContent = "";
+    try {
+      const id = await resolveHandle(h);
+      const sess = await createSession(id, pw);
+      setPdsBase(sess.pds);
+      papers = []; loaded = false; index = null; state.query = "";
+      $("pdsUrl").value = pdsBase();
+      renderAuth();
+      route();
+    } catch (ex) {
+      err.textContent = String(ex.message || ex);
+    }
+  };
+}
+
+// --- papers list (searched through the WASM index) ---------------------------
 function cardHtml(p) {
   const abs = p.abstract.length > 260 ? p.abstract.slice(0,260).trimEnd()+"…" : p.abstract;
+  const chips = [
+    ...p.categories.map(c => `<span class="chip">${esc(c)}</span>`),
+    p.verified === true ? `<span class="chip ok" title="${esc(p.cid || "")}">verified ✓</span>` : "",
+    p.verified === false ? `<span class="chip bad" title="${esc(p.cid || "")}">cid ✗</span>` : "",
+    p.score != null ? `<span class="chip score">${p.score.toFixed(2)}</span>` : "",
+  ].filter(Boolean).join(" ");
   return `<div class="card">
     <h3><a href="#/paper/${esc(p.did)}/${esc(p.rkey)}">${esc(p.title)}</a></h3>
-    <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
-      ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}</div>
+    <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)} ${chips}</div>
     ${abs?`<p>${esc(abs)}</p>`:""}
     <div class="uri">${esc(p.uri)}</div>
   </div>`;
@@ -44,13 +114,15 @@ function cardHtml(p) {
 async function renderList() {
   const view = $("view");
   view.innerHTML = `
-    <div class="filters"><input id="q" type="search" placeholder="filter titles, abstracts, authors…" value="${esc(state.query)}"/></div>
+    <div class="filters"><input id="q" type="search" placeholder="search the local index — titles, abstracts, typst source…" value="${esc(state.query)}"/></div>
     <div class="status" id="status">${loaded?"":"reading repos…"}</div>
     <div id="cards"></div>`;
   $("q").addEventListener("input", e => { state.query = e.target.value; paint(); });
   if (!loaded) {
     try {
       papers = await listPapers();
+      await engineReady;
+      if (!index) buildIndex();
       loaded = true;
     } catch (e) {
       $("status").textContent = "error: " + (e.message||e);
@@ -62,10 +134,27 @@ async function renderList() {
 
 function paint() {
   if (!$("cards")) return;
-  const q = state.query.trim().toLowerCase();
-  const shown = papers.filter(p => !q ||
-    [p.title,p.abstract,p.authors.join(" "),p.handle,p.categories.join(" ")].join(" ").toLowerCase().includes(q));
-  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}` + (q?` · ${shown.length} match`:"");
+  const q = state.query.trim();
+  let shown, matchInfo = "";
+  if (q && index) {
+    const t0 = performance.now();
+    const hits = JSON.parse(index.search(q, 50));
+    const ms = performance.now() - t0;
+    const byKey = new Map(papers.map(p => [p.did + "/" + p.rkey, p]));
+    shown = hits.map(h => {
+      const p = byKey.get(h.did + "/" + h.rkey);
+      return p ? Object.assign({}, p, { score: h.score }) : null;
+    }).filter(Boolean);
+    matchInfo = ` · ${shown.length} match${shown.length===1?"":"es"} · ${ms.toFixed(2)} ms`;
+  } else if (q) {
+    const qq = q.toLowerCase();
+    shown = papers.filter(p => [p.title,p.abstract,p.authors.join(" "),p.handle,p.categories.join(" ")].join(" ").toLowerCase().includes(qq));
+    matchInfo = ` · ${shown.length} match${shown.length===1?"":"es"}`;
+  } else {
+    shown = papers;
+  }
+  const idx = index ? ` · ${index.doc_count()} docs, ${index.term_count()} terms (indexed in ${indexMs.toFixed(0)} ms)` : "";
+  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}`;
   $("cards").innerHTML = shown.length ? shown.map(cardHtml).join("")
     : `<div class="empty">no papers${q?" match":""} — <a href="#/repos">browse repos</a></div>`;
 }
@@ -79,16 +168,18 @@ async function renderPaper(did, rkey) {
     if (!p) {
       const id = await resolveIdentity(did);
       const rec = await getRecord(did, COLLECTION, rkey);
-      p = toPaper(id, rec.uri, rec.value);
+      p = toPaper(id, rec.uri, rec.value, rec.cid);
     }
     if (!p) throw new Error("not a paper record");
   } catch (e) {
     view.innerHTML = `<div class="status err">${esc(e.message||e)}</div><p><a href="#/">← papers</a></p>`;
     return;
   }
+  await engineReady;
+  const verified = p.verified !== undefined ? p.verified : verifyPaper(p);
   const assets = p.assets || {};
   const assetNames = Object.keys(assets);
-  // Fetch every asset once; shared by the SVG tab and the HTML endpoint.
+  // Fetch every asset once; the SVG tab needs them all mounted.
   const filesPromise = (async () => {
     const out = {}, failed = [];
     for (const name of assetNames) {
@@ -98,19 +189,22 @@ async function renderPaper(did, rkey) {
     if (failed.length) throw new Error("asset fetch failed: " + failed.join("; "));
     return out;
   })();
-  filesPromise.catch(() => {}); // surfaced by whichever tab awaits it
+  filesPromise.catch(() => {}); // surfaced by the render tab
+  const verifyChip = verified === true
+    ? `<span class="chip ok" title="cid ${esc(p.cid || "")} · record bytes hash to this cid">verified ✓</span>`
+    : verified === false ? `<span class="chip bad" title="cid ${esc(p.cid || "")}">cid mismatch</span>` : "";
   view.innerHTML = `
     <div class="paper-head">
       <a href="#/">← papers</a>
       <h2>${esc(p.title)}</h2>
       <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
         ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}
+        ${verifyChip}
         ${assetNames.length?`<span class="chip">${assetNames.length} asset${assetNames.length===1?"":"s"}</span>`:""}</div>
       <div class="uri">${esc(p.uri)}</div>
-      <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabHtml">HTML</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
+      <div class="tabs"><button id="tabRender" class="on">rendered</button><button id="tabSource">typst source</button><button id="tabJson">record</button></div>
     </div>
     <div id="render" class="render"><div class="status">compiling Typst…</div></div>
-    <iframe id="htmlview" class="htmlview hidden" title="HTML rendering"></iframe>
     <pre id="source" class="block hidden"></pre>
     <pre id="json" class="block hidden"></pre>`;
   $("source").textContent = p.typst;
@@ -120,33 +214,14 @@ async function renderPaper(did, rkey) {
       ? { "$type": "blob", ref: { "$link": a.cid }, mimeType: a.mimeType, size: a.size }
       : { url: a.url }];
   }));
-  $("json").textContent = JSON.stringify({ uri:p.uri, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>", ...(assetNames.length?{ assets: recordAssets }:{}) } }, null, 2);
-  let htmlLoaded = false;
+  $("json").textContent = JSON.stringify({ uri:p.uri, cid:p.cid, value:{ title:p.title, authors:p.authors, abstract:p.abstract, categories:p.categories, createdAt:new Date(p.createdAt).toISOString(), typst:"<"+p.typst.length+" chars>", ...(assetNames.length?{ assets: recordAssets }:{}) } }, null, 2);
   const show = (which) => {
-    for (const t of ["Render","Html","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
+    for (const t of ["Render","Source","Json"]) $("tab"+t).classList.toggle("on", t.toLowerCase()===which);
     $("render").classList.toggle("hidden", which!=="render");
-    $("htmlview").classList.toggle("hidden", which!=="html");
     $("source").classList.toggle("hidden", which!=="source");
     $("json").classList.toggle("hidden", which!=="json");
-    if (which==="html" && !htmlLoaded) loadHtml();
   };
-  async function loadHtml() {
-    htmlLoaded = true;
-    const frame = $("htmlview");
-    try {
-      const files = await filesPromise;
-      const assetsB64 = {};
-      for (const [name, bytes] of Object.entries(files)) assetsB64[name] = bytesToB64(bytes);
-      const res = await fetch("/render", { method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ typst:p.typst, title:p.title, authors:p.authors, assets: assetsB64 }) });
-      if (!res.ok) throw new Error(await res.text());
-      frame.srcdoc = await res.text();
-    } catch (e) {
-      frame.srcdoc = `<pre style="color:#b91c1c;padding:1rem">HTML render failed: ${esc(e.message||e)}</pre>`;
-    }
-  }
   $("tabRender").onclick=()=>show("render");
-  $("tabHtml").onclick=()=>show("html");
   $("tabSource").onclick=()=>show("source");
   $("tabJson").onclick=()=>show("json");
   try {
@@ -224,4 +299,5 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 renderConfig();
+renderAuth();
 route();

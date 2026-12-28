@@ -1,0 +1,19 @@
+[package]
+name = "argestes-core"
+version = "0.1.0"
+edition = "2021"
+description = "argestes client engine: CID/CBOR verification and the local BM25 search index"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.127"
+sha2 = "0.10.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true

@@ -1,7 +1,16 @@
-// pds.js — read records from a PDS. Local-first: discovery via the configured
-// PDS's sync.listRepos; identity via plc.directory with a fallback to the
-// configured PDS so it keeps working offline.
-export const COLLECTION = "net.bisks.protoxiv.paper";
+// pds.js — talk to a PDS. Local-first: discovery via the configured PDS's
+// sync.listRepos; identity via plc.directory with a fallback to the configured
+// PDS so it keeps working offline; sign-in via com.atproto.server.createSession
+// (the session lives only in this browser's localStorage).
+// Collections. The paper collection is bisks.net's namespace (protoxiv) — we
+// read/write it for interop. argestes' own records live under argestes.science.
+export const NSID = {
+  paper: "net.bisks.protoxiv.paper",
+  shard: "science.argestes.shard",
+  witness: "science.argestes.witness",
+  peer: "science.argestes.peer",
+};
+export const COLLECTION = NSID.paper;
 const PLC = "https://plc.directory";
 
 // Default PDS follows the page host so the viewer works off-box (0.0.0.0 serve).
@@ -120,7 +129,7 @@ export async function fetchAsset(did, entry) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-export function toPaper(identity, uri, value) {
+export function toPaper(identity, uri, value, cid) {
   if (!value || typeof value !== "object" || typeof value.title !== "string") return null;
   const rkey = uri.split("/").pop();
   const ms = Date.parse(value.createdAt || "");
@@ -133,6 +142,8 @@ export function toPaper(identity, uri, value) {
     typst: typeof value.typst === "string" ? value.typst : "",
     assets: normAssets(value.assets),
     createdAt: Number.isFinite(ms) ? ms : 0,
+    cid: typeof cid === "string" ? cid : null,
+    raw: value,
   };
 }
 
@@ -146,10 +157,52 @@ export async function listPapers(onProgress) {
       const id = await resolveIdentity(r.did);
       const recs = await listRecords(r.did, COLLECTION);
       for (const rec of recs) {
-        const p = toPaper(id, rec.uri, rec.value);
+        const p = toPaper(id, rec.uri, rec.value, rec.cid);
         if (p) papers.push(p);
       }
     } catch (_) { /* repo may not hold the collection */ }
   }
   return papers.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+// --- sign-in with a PDS (app password) ---------------------------------------
+const SESSION_KEY = "argestes:session";
+
+export function getSession() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
+  catch (_) { return null; }
+}
+export function clearSession() { localStorage.removeItem(SESSION_KEY); }
+
+// Resolve a handle to {did, pds, handle}: ask the configured PDS, then the
+// public AppView, then fall back to treating the input as a DID.
+export async function resolveHandle(handleOrDid) {
+  const h = String(handleOrDid || "").trim().replace(/^@/, "");
+  if (h.startsWith("did:")) return resolveIdentity(h);
+  for (const base of [pdsBase(), "https://public.api.bsky.app"]) {
+    try {
+      const d = await getJson(`${base}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(h)}`);
+      if (d && d.did) return resolveIdentity(d.did);
+    } catch (_) { /* try next */ }
+  }
+  throw new Error(`cannot resolve handle: ${h}`);
+}
+
+// com.atproto.server.createSession on the identity's PDS. The session (JWTs)
+// stays in this browser's localStorage — argestes has no server.
+export async function createSession(identity, password) {
+  const pds = identity.pds || pdsBase();
+  const res = await fetch(`${pds}/xrpc/com.atproto.server.createSession`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: identity.handle || identity.did, password }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw new Error(`sign in failed (${res.status}) ${t.slice(0, 120)}`);
+  }
+  const d = await res.json();
+  const sess = { did: d.did, handle: d.handle || identity.handle || d.did, accessJwt: d.accessJwt, refreshJwt: d.refreshJwt, pds };
+  localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+  return sess;
 }

@@ -1,0 +1,91 @@
+/* tslint:disable */
+/* eslint-disable */
+
+export class SearchIndex {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Add a document; returns its numeric id.
+     */
+    add_doc(did: string, rkey: string, title: string, body: string): number;
+    clear(): void;
+    doc_count(): number;
+    constructor();
+    /**
+     * Query the index; returns a JSON array of {did, rkey, title, score}
+     * sorted by descending score.
+     */
+    search(query: string, limit: number): string;
+    term_count(): number;
+}
+
+/**
+ * CIDv1 (dag-cbor codec) for encoded bytes.
+ */
+export function cid_for_dag_cbor(data: Uint8Array): string;
+
+/**
+ * CIDv1 (raw codec) for blob bytes.
+ */
+export function cid_for_raw(data: Uint8Array): string;
+
+/**
+ * Encode a JSON record value to canonical DAG-CBOR bytes (for inspection/tests).
+ */
+export function encode_dag_cbor_json(value_json: string): Uint8Array | undefined;
+
+/**
+ * Verify blob bytes against a raw-codec CID.
+ */
+export function verify_raw_cid(data: Uint8Array, cid: string): boolean;
+
+/**
+ * Canonically DAG-CBOR-encode a JSON record value and check it hashes to
+ * `cid` (the cid a PDS returns alongside the record).
+ */
+export function verify_record_cid(value_json: string, cid: string): boolean;
+
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+    readonly memory: WebAssembly.Memory;
+    readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
+    readonly cid_for_raw: (a: number, b: number) => [number, number];
+    readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
+    readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;
+    readonly verify_record_cid: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbg_searchindex_free: (a: number, b: number) => void;
+    readonly searchindex_add_doc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly searchindex_clear: (a: number) => void;
+    readonly searchindex_doc_count: (a: number) => number;
+    readonly searchindex_new: () => number;
+    readonly searchindex_search: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly searchindex_term_count: (a: number) => number;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

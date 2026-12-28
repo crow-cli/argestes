@@ -21,30 +21,30 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
 - [x] **1.2** Write `TODO.md` + `PLAN.md`; clear the old paused goal and `goal_start` the new one. — done 2026-12-28: goal_reset → goal_start status=active
 
 ## Phase 2 — engine core (`engine/argestes-core`, M1a)
-- [ ] **2.1** Cargo crate: `wasm-bindgen`, `sha2`, `serde`, `serde_json`; module layout `cid`, `cbor`, `index`; `cargo test` on host.
-  - **verify**: `cargo test` passes.
-- [ ] **2.2** CID v1 (sha-256, base32 lower, no pad): `cid_for_raw(bytes)`, `cid_for_dag_cbor(bytes)`, `parse_cid(s)`, `verify_raw_cid(bytes, cid)`.
-  - **verify**: unit vectors — empty raw digest CID `bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku`; a seeded blob CID from dev PDS matches; wrong bytes → false.
-- [ ] **2.3** DAG-CBOR canonical encoder for JSON-ish records (`{ "$link": cid }` → tag 42 `0x00|cid bytes`; blob maps; map key order length-then-lex; int/float/string/bytes/bool/null) + `verify_record_cid(value_json, cid_str)`.
-  - **verify**: for all 5 seeded papers from dev PDS, `getRecord` returns a `cid`; `verify_record_cid(value, cid)` is true; mutate title → false.
-- [ ] **2.4** BM25 search index in WASM: `SearchIndex::new()`, `add_doc(did, rkey, title, text)`, `search(query, limit) -> JSON [{did,rkey,score}]`, `doc_count()`.
-  - **verify**: unit tests on toy corpus; in browser query `blob` ranks the Figures-as-Blobs paper first; warm query < 16 ms.
-- [ ] **2.5** wasm build wired into `app/engine/argestes_core.js` + `_bg.wasm`; `app/lib/engine.js` loads it with `new URL('../engine/argestes_core_bg.wasm', import.meta.url)`.
-  - **verify**: node/browser import works, exports present.
+- [x] **2.1** Cargo crate: `wasm-bindgen`, `sha2`, `serde`, `serde_json`; module layout `cid`, `cbor`, `index`; `cargo test` on host.
+  - **verify**: `cargo test` passes. — done 2026-12-28: 11 unit + 2 fixture tests pass (`cargo test` in engine/)
+- [x] **2.2** CID v1 (sha-256, base32 lower, no pad): `cid_for_raw(bytes)`, `cid_for_dag_cbor(bytes)`, `parse_cid(s)`, `verify_raw_cid(bytes, cid)`.
+  - **verify**: unit vectors — empty raw digest CID `bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku`; a seeded blob CID from dev PDS matches; wrong bytes → false. — done 2026-12-28: tests in engine/src/cid.rs + tests/fixtures.rs (PNG blob bafkreigzt77… matches)
+- [x] **2.3** DAG-CBOR canonical encoder for JSON-ish records (`{ "$link": cid }` → tag 42 `0x00|cid bytes`; blob maps; map key order length-then-lex; int/float/string/bytes/bool/null) + `verify_record_cid(value_json, cid_str)`.
+  - **verify**: for all 5 seeded papers from dev PDS, `getRecord` returns a `cid`; `verify_record_cid(value, cid)` is true; mutate title → false. — done 2026-12-28: tests/fixtures.rs verifies real figures-as-blobs + hop-search record cids (incl. blobs); tamper fails; browser shows verified ✓
+- [x] **2.4** BM25 search index in WASM: `SearchIndex::new()`, `add_doc(did, rkey, title, text)`, `search(query, limit) -> JSON [{did,rkey,score}]`, `doc_count()`.
+  - **verify**: unit tests on toy corpus; in browser query `blob` ranks the Figures-as-Blobs paper first; warm query < 16 ms. — done 2026-12-28: 5 docs / 2997 terms indexed in 20 ms; query `blob` 0.50 ms → 1 match, Figures as Blobs first; `hop` → Hop Search
+- [x] **2.5** wasm build wired into `app/engine/argestes_core.js` + `_bg.wasm`; `app/lib/engine.js` loads it with `new URL('../engine/argestes_core_bg.wasm', import.meta.url)`.
+  - **verify**: node/browser import works, exports present. — done 2026-12-28: wasm 171 KB; browser loaded it, search + verify worked, console errors []
 
 ## Phase 3 — argestes thin client (local)
-- [ ] **3.1** Rebrand UI (title, header, tagline, footer) to argestes; remove server `/render` dependency (drop HTML tab; everything client-side).
-  - **verify**: page loads from static server with no /render calls in console; titles say argestes.
-- [ ] **3.2** Search box backed by the WASM index: after crawling papers from the PDS, `add_doc` all; input calls `search`; result cards with score; status line shows docs/terms/latency; keep empty state.
-  - **verify**: playwright types `blob` → Figures-as-Blobs card; types nonsense → no match; console clean.
-- [ ] **3.3** Verified reads: when opening a paper, fetch `getRecord` (has `cid`), verify with WASM; show `verified ✓` chip; tampered value fails.
-  - **verify**: seeded paper shows verified ✓; a test that mutates the value yields ✗ (unit or page).
+- [x] **3.1** Rebrand UI (title, header, tagline, footer) to argestes; remove server `/render` dependency (drop HTML tab; everything client-side).
+  - **verify**: page loads from static server with no /render calls in console; titles say argestes. — done 2026-12-28: served by plain `python -m http.server 8081 --directory app`; tabs = rendered/typst source/record
+- [x] **3.2** Search box backed by the WASM index: after crawling papers from the PDS, `add_doc` all; input calls `search`; result cards with score; status line shows docs/terms/latency; keep empty state.
+  - **verify**: playwright types `blob` → Figures-as-Blobs card; types nonsense → no match; console clean. — done 2026-12-28: status `5 docs, 2997 terms (indexed in 20 ms) · 1 match · 0.50 ms`; nonsense → `no papers match`; console errors []
+- [x] **3.3** Verified reads: when opening a paper, fetch `getRecord` (has `cid`), verify with WASM; show `verified ✓` chip; tampered value fails.
+  - **verify**: seeded paper shows verified ✓; a test that mutates the value yields ✗ (unit or page). — done 2026-12-28: cards and paper head show verified ✓; tests/fixtures.rs tamper test fails as expected
 
 ## Phase 4 — sign-in with your PDS (local dev)
-- [ ] **4.1** `lib/pds.js`: `resolveHandle(handle)` via `com.atproto.identity.resolveHandle` on the configured PDS (or plc) → DID doc → PDS endpoint; `createSession(identifier, password)` → `{did, handle, accessJwt, refreshJwt}` stored in localStorage; `getSession()`, `logout()`.
-  - **verify**: sign in as `thomas.test` with the dev password against localhost:2583; header shows handle; reload keeps session; sign out clears.
-- [ ] **4.2** After sign-in: default repo view = own DID; list papers still reads the PDS.
-  - **verify**: playwright sign-in flow sees own repo and papers.
+- [x] **4.1** `lib/pds.js`: `resolveHandle(handle)` via `com.atproto.identity.resolveHandle` on the configured PDS (or plc) → DID doc → PDS endpoint; `createSession(identifier, password)` → `{did, handle, accessJwt, refreshJwt}` stored in localStorage; `getSession()`, `logout()`.
+  - **verify**: sign in as `thomas.test` with the dev password against localhost:2583; header shows handle; reload keeps session; sign out clears. — done 2026-12-28: playwright signed in as @thomas.test, session survived reload, sign out restored the form
+- [x] **4.2** After sign-in: default repo view = own DID; list papers still reads the PDS.
+  - **verify**: playwright sign-in flow sees own repo and papers. — done 2026-12-28: my repo → thomas.test, 2 records; papers list reloaded (5 docs)
 
 ## Phase 5 — MST proofs (M1b)
 - [ ] **5.1** CAR parser (varint header, block iteration) + DAG-CBOR decoder in Rust.
