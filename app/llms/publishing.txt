@@ -81,6 +81,31 @@ python (httpx) sketch
                          "record": rec})
         print(r.json()["uri"])
 
+writing in the browser (and the draft protocol)
+-----------------------------------------------
+https://argestes.science/#/new opens the editor (sign in with your atproto
+handle; the OAuth session's PDS is where everything is written). There is no
+argestes server in the middle: the page writes drafts + blobs straight to the
+author's PDS and keeps only ergonomics (open tabs, unsaved text) in the
+browser's IndexedDB. Preview is typst-wasm compiled in the tab.
+
+- draft collection: science.argestes.draft — same shape as a paper plus
+  optional paperRkey (set when the draft edits an existing paper). Drafts are
+  PUBLIC records on the author's PDS; the UI says so.
+- rkey: a client-generated TID for a new paper; "draft-<paperRkey>" for edits.
+- save: uploadBlob changed assets -> putRecord draft with swapRecord = the cid
+  you loaded (null on create = create-only). A mismatch returns 400
+  InvalidSwap; reload or overwrite explicitly, never write blindly.
+- publish: save draft -> putRecord net.bisks.protoxiv.paper (new rkey or
+  paperRkey; swapRecord = the paper's current cid when editing) -> delete the
+  draft record.
+- discard: deleteRecord the draft. Blob GC is the PDS's job: cocoon refcounts
+  blobs on each commit and deletes bytes no record names (verified: getBlob
+  returns 400 once the last reference is removed; blobs a published paper
+  still names keep serving).
+- any client can use the same protocol: putRecord accepts `swapRecord` with a
+  record cid (and `validate: true` optionally).
+
 notes
 -----
 - argestes accepts only Typst manuscripts: main.typ is the root source.

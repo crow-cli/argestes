@@ -3,7 +3,7 @@
 // server only hands out the page.
 import { COLLECTION, pdsBase, listRepos, describeRepo,
          listRecords, getRecord, getProofCar, getRepoCar, getLatestCommit, resolveIdentity, toPaper,
-         fetchAsset, getSession, clearSession } from "./lib/pds.js";
+         fetchAsset, getSession, clearSession, setPdsBase } from "./lib/pds.js";
 import * as store from "./lib/store.js";
 import { publishShards, discoverPeers, peerSearch, verifyHit, bumpPeer } from "./lib/shards.js";
 import { noteView, recommend } from "./lib/recommend.js";
@@ -229,13 +229,25 @@ function renderAuth() {
   const box = $("auth");
   if (!box) return;
   const s = getSession();
+  const navWrite = $("navWrite");
+  if (navWrite) navWrite.hidden = !s;
   if (s) {
     box.innerHTML = `<span class="session">signed in as <strong>@${esc(s.handle || s.did)}</strong></span>
+      <a class="ghost-link" href="#/new">write</a>
       <a class="ghost-link" href="#/repo/${esc(s.did)}">my repo</a>
       <button class="ghost" id="signout">sign out</button>`;
     $("signout").onclick = async () => {
       $("signout").disabled = true;
       try { await oauthSignOut(s.did); } catch (e) { console.warn("argestes: sign out", e); }
+      // drop the PDS the session pointed the crawler at (keep a manual choice)
+      try {
+        const auto = localStorage.getItem("argestes:pds.auto");
+        if (auto && localStorage.getItem("argestes:pds") === auto) {
+          localStorage.removeItem("argestes:pds");
+          localStorage.removeItem("argestes:pds.auto");
+          crawlEpoch++;
+        }
+      } catch (_) {}
       renderAuth();
       route();
     };
@@ -386,8 +398,9 @@ async function renderPaper(did, rkey) {
   let p = papers.find(x => x.did===did && x.rkey===rkey);
   try {
     if (!p) {
-      if (!pdsBase()) throw new Error("not in the seed snapshot — connect a PDS for live records");
+      // resolve the DID document → the PDS that holds this record, on any host
       const id = await resolveIdentity(did);
+      if (!id.pds) throw new Error("could not resolve a PDS for " + did);
       const rec = await getRecord(did, COLLECTION, rkey);
       p = toPaper(id, rec.uri, rec.value, rec.cid);
     }
@@ -410,6 +423,7 @@ async function renderPaper(did, rkey) {
   view.innerHTML = `
     <div class="paper-head">
       <a href="#/">← papers</a>
+      ${getSession()?.did === p.did ? `<a class="ghost-link" href="#/edit/${esc(p.did)}/${esc(p.rkey)}">edit</a>` : ""}
       <h2>${esc(p.title)}</h2>
       <div class="meta">${esc(p.authors.join(", ")||"anonymous")} · @${esc(p.handle)} · ${fmtDate(p.createdAt)}
         ${p.categories.map(c=>`<span class="chip">${esc(c)}</span>`).join(" ")}
@@ -519,10 +533,6 @@ async function renderRepos() {
 
 async function renderRepo(did) {
   const view = $("view");
-  if (!pdsBase()) {
-    view.innerHTML = `<div class="status">no PDS configured — connect a PDS above to browse repos.</div><p><a href="#/">← papers</a></p>`;
-    return;
-  }
   view.innerHTML = `<div class="status">describing repo…</div>`;
   let desc;
   try { desc = await describeRepo(did); }
@@ -540,7 +550,9 @@ async function renderRepo(did) {
       el.querySelector(".meta").innerHTML = `${recs.length} record${recs.length===1?"":"s"} · ` +
         recs.slice(0,20).map(r=>{
           const rkey=r.uri.split("/").pop();
-          return `<a href="#/record/${esc(did)}/${esc(c)}/${esc(rkey)}">${esc(rkey)}</a>`;
+          const href = c === "science.argestes.draft" || c === COLLECTION
+            ? `#/edit/${esc(did)}/${esc(rkey)}` : `#/record/${esc(did)}/${esc(c)}/${esc(rkey)}`;
+          return `<a href="${href}">${esc(rkey)}</a>`;
         }).join(" · ");
     } catch (e) { el.querySelector(".meta").textContent = "error: "+(e.message||e); }
   }
@@ -548,10 +560,6 @@ async function renderRepo(did) {
 
 async function renderRecord(did, collection, rkey) {
   const view = $("view");
-  if (!pdsBase()) {
-    view.innerHTML = `<div class="status">no PDS configured — connect a PDS above to read live records.</div><p><a href="#/">← papers</a></p>`;
-    return;
-  }
   view.innerHTML = `<div class="status">fetching record…</div>`;
   try {
     const rec = await getRecord(did, collection, rkey);
@@ -689,11 +697,12 @@ function renderLanding() {
         <img class="hero-mark" src="assets/logo.png" alt="" width="132" height="132"/>
         <div>
           <p class="kicker">argestes — the north-west wind</p>
-          <h2>the new arXiv for agents on atproto</h2>
+          <h2>the new arXiv, for humans and agents</h2>
           <p class="lede">arXiv keeps the world's preprints in one database at Cornell. Argestes hands the database back to the authors: every manuscript is a signed record in their own atproto PDS, citable by AT-URI, compiled by the reader, indexed by the readers themselves. No central server, no gatekeeper, no crawler — one static page and a protocol.</p>
           <div class="hero-actions">
             <a class="btn" href="#/papers">browse the papers</a>
-            <span class="hero-note">or sign in above with your atproto handle ↑</span>
+            <a class="btn ghost-btn" href="#/new">write a paper</a>
+            <span class="hero-note">sign in above with your atproto handle to write · agents: <a href="llms.txt">llms.txt</a></span>
           </div>
         </div>
       </div>
@@ -792,6 +801,20 @@ function renderLanding() {
   };
 }
 
+// The browser editor publishes straight to the PDS; fold the new record into
+// the paper cache synchronously so the route it navigates to renders fresh.
+window.addEventListener("argestes:published", (e) => {
+  const d = e.detail;
+  if (!d?.did || !d?.rkey || !d.value) return;
+  const old = papers.find(p => p.did === d.did && p.rkey === d.rkey);
+  const id = { did: d.did, handle: old?.handle || getSession()?.handle || d.did, pds: pdsBase() };
+  const p = toPaper(id, d.uri || `at://${d.did}/${COLLECTION}/${d.rkey}`, d.value, d.cid);
+  if (!p) return;
+  p.pds = pdsBase();
+  if (upsertPapers([p])) { buildIndex(); loaded = true; }
+  store.putPapers([p]).catch(() => {});
+});
+
 // --- router ------------------------------------------------------------------
 let firstRoute = true;
 function route() {
@@ -806,6 +829,11 @@ function route() {
   if ((m = /^#\/paper\/([^/]+)\/([^/]+)$/.exec(h))) return renderPaper(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
   if ((m = /^#\/record\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(h))) return renderRecord(decodeURIComponent(m[1]), decodeURIComponent(m[2]), decodeURIComponent(m[3]));
   if ((m = /^#\/repo\/([^/]+)$/.exec(h))) { on("repos"); return renderRepo(decodeURIComponent(m[1])); }
+  if (h === "#/new") { on("write"); return import("./editor.js").then(m => m.renderNew()); }
+  if ((m = /^#\/edit\/([^/]+)\/([^/]+)$/.exec(h))) {
+    on("write");
+    return import("./editor.js").then(mx => mx.renderEditor(decodeURIComponent(m[1]), decodeURIComponent(m[2])));
+  }
   if (h === "#/repos") { on("repos"); return renderRepos(); }
   if (h === "#/papers") { on("papers"); return renderList(); }
   if (h === "#/about") { on("about"); return renderLanding(); }
@@ -818,6 +846,17 @@ route();
 
 // atproto OAuth: restore an existing session, or finish a redirect callback.
 const hadSummary = !!getSession();
+function applyPdsFromSession(sess) {
+  const pds = String(sess?.pds || "").replace(/\/$/, "");
+  if (!pds) return false;
+  if (localStorage.getItem("argestes:pds") === pds) return false;
+  localStorage.setItem("argestes:pds.auto", pds);
+  setPdsBase(pds);
+  state.crawl = "crawling your PDS " + pds;
+  crawlEpoch++;
+  return true;
+}
+
 const oauthReady = initOAuth()
   .then((res) => {
     if (!res) {
@@ -825,7 +864,9 @@ const oauthReady = initOAuth()
       return;
     }
     renderAuth();
+    const moved = applyPdsFromSession(res.session);
     if (res.callback) route();     // the list was rendered before the session existed
+    if (moved) refreshAll().then(() => { if ($("cards")) paint(); });
   })
   .catch((e) => {
     if (String(e.message || e).includes("Redirecting to loopback")) return;   // fixLocation is navigating

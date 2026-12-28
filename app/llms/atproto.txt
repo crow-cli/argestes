@@ -83,6 +83,7 @@ collection   net.bisks.protoxiv.paper    papers (protoxiv-compatible)
              science.argestes.shard      search shard buckets (AKXS1)
              science.argestes.peer       peer bookkeeping
              science.argestes.witness    witness records
+             science.argestes.draft      browser drafts (paper shape + paperRkey?; PUBLIC records)
 AT-URI       at://<did>/<collection>/<rkey>
 rkey         any valid record key. New papers conventionally get a TID; shards
              use "b000" .. "b255" (bucket number, zero-padded).

@@ -9,6 +9,7 @@ export const NSID = {
   shard: "science.argestes.shard",
   witness: "science.argestes.witness",
   peer: "science.argestes.peer",
+  draft: "science.argestes.draft",
 };
 export const COLLECTION = NSID.paper;
 const PLC = "https://plc.directory";
@@ -70,6 +71,10 @@ export async function listRepos() {
     out.push(...(d.repos || [])); cursor = d.cursor;
   } while (cursor);
   return out;
+}
+
+export async function describeServerPds(pds) {
+  return getJson(`${String(pds).replace(/\/$/, "")}/xrpc/com.atproto.server.describeServer`);
 }
 
 export async function describeRepo(did) {
@@ -140,13 +145,24 @@ export async function uploadBlob(session, bytes, mimeType) {
   return (await res.json()).blob;
 }
 
-export async function putRecord(session, collection, rkey, record) {
+// putRecord with optional optimistic concurrency: opts.swapRecord = the cid
+// the caller expects to replace; null means "must not exist yet" (create-only);
+// undefined = unconditional overwrite. A mismatch is an InvalidSwap error.
+export async function putRecord(session, collection, rkey, record, opts = {}) {
+  const body = { repo: session.did, collection, rkey, record };
+  if (opts.swapRecord !== undefined) body.swapRecord = opts.swapRecord;
   const res = await authFetch(session, "/xrpc/com.atproto.repo.putRecord", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ repo: session.did, collection, rkey, record }),
+    body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`putRecord ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new Error(`putRecord ${res.status} ${text.slice(0, 200)}`);
+    err.status = res.status;
+    try { const j = JSON.parse(text); err.code = j.error; err.message = `putRecord ${j.error || res.status}: ${j.message || ""}`.trim(); } catch (_) {}
+    throw err;
+  }
   return res.json();
 }
 

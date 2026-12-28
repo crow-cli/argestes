@@ -103,3 +103,83 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
   - **verify**: hop-search → 9 `<math>` + 4 `<h2>`, 38 ms compile; figures-as-blobs → 1 data-URI `<img>` + 1 table + mounted `.typ`/`.csv`; distributed-index renders; console errors []. — done 2026-12-28.
 - [x] **7.3** `typst watch <did:repo>` live view: `#/watch/<did>` (linked from repo view) polls `getLatestCommit` (2 s; 10 s when hidden), on rev change diff via `parse_repo_diff` + `listRecords` reconcile, recompile only changed cids, update header+body, remove deleted; no reload.
   - **verify**: putRecord new paper → article appeared 1.5 s later; title update reflected; delete removed; console []. — done 2026-12-28.
+
+## Phase 9 — human authoring surface (browser editor; PDS is the store, no server state)
+
+Constraint: **no data and no database on the droplet** — the server keeps serving
+static files only. State lives in the user's browser (IndexedDB: workspace, unsaved
+buffers) and in the user's PDS (draft record + asset blobs). Drafts are public
+records (`science.argestes.draft`) like whtwnd's `visibility: author` convention;
+the UI says so. Discard deletes the draft record; cocoon refcounts blobs
+(`indexRecords` → `deleteUnreferencedBlob`) so unreferenced uploads are reclaimed.
+Conflict detection = `putRecord` with `swapRecord` = the loaded record's cid.
+
+- [x] **9.1** Editor shell: routes `#/new`, `#/edit/<did>/<rkey>` (a draft rkey,
+  its `draft-<paperRkey>` copy, a published paper seeded as an edit copy, or a
+  fresh TID — there is no separate `#/edit-paper` route); CodeMirror 6 +
+  `codemirror-typst` from a vendored bun bundle (`app/vendor/editor/cm.js`, recipe
+  in `scripts/vendor-editor`; the esm.sh importmap duplicated `@lezer/highlight`
+  and broke highlighting); tab strip (`main.typ` + text assets), one EditorState
+  per buffer (per-file undo), soft wrap, Mod-s; IndexedDB workspace (tabs, active)
+  + buffers restored on reload; editor CSS in style.css.
+  - **verify**: playwright `#/new` opens, typing works, tab switch; reload restores
+    tabs and the draft from the PDS. — done 2026-12-28.
+- [x] **9.2** Live preview + diagnostics: split pane, debounced `compileHtml` over
+  the in-memory VFS (all assets), `mountHtml` shadow-root render, stale results
+  dropped; diagnostics list with file:line → click focuses the buffer at that line.
+  The exporter's constant "under active development" warning is filtered out.
+  - **verify**: math + figure render while typing; `#notafunction()` in `ch.typ`
+    → COMPILE FAILED / ERROR unknown variable / `ch.typ:4`, click jumps to the
+    `ch.typ` tab with the active line on `#notafunction()`; fixing it empties the
+    list. — done 2026-12-28.
+- [x] **9.3** Assets: sidebar lists `main.typ` + assets; drop / pick files (folders
+  keep relative paths; the picked folder's own name is stripped), rename path,
+  delete; text assets (.typ/.txt/.csv/.json/.md) edit as buffers, images preview,
+  others show metadata; upload at save (mime map, `blobUploadLimit` from
+  describeServer).
+  - **verify**: folder pick with `chapters/ch1.typ` + `fig.png` + `refs.bib` →
+    `#image()` / `#include()` resolve in preview, three blobs uploaded; rename via
+    prompt → saved assets key `notes/uniq.txt`; remove → key gone. — done 2026-12-28.
+- [x] **9.4** Draft record + save protocol: `science.argestes.draft` (same shape as
+  paper + `paperRkey?`); rkey = client TID for a new paper, `draft-<paperRkey>` for
+  edits; save = `uploadBlob` changed assets + `putRecord(..., swapRecord=baseCid)`
+  (null on create); autosave debounce + Mod-s; conflict banner (reload / overwrite)
+  on swap failure; IndexedDB buffer cache for unsaved text; UI states drafts are public.
+  - **verify**: dev PDS as alice.test — draft with 3 assets autosaved (2.5 s) and
+    reload hydrated from the PDS; a fast reload restored the unsaved local buffer;
+    an external `putRecord` made the next save return 400 InvalidSwap → banner, both
+    "reload from PDS" and "overwrite with mine" verified. — done 2026-12-28.
+- [x] **9.5** Publish and discard: publish = save draft → `putRecord` paper (new TID or
+  `paperRkey`, swapRecord vs the paper's current cid when editing) → `deleteRecord`
+  draft → open `#/paper/<did>/<rkey>`; discard = `deleteRecord` draft + clear local
+  workspace/buffers.
+  - **verify**: dev PDS — publish created the paper, deleted the draft, blobs kept
+    (200); editing the paper via `draft-<paperRkey>` + publish swapped the paper to
+    v2 (title + fixed `chapters/ch1.typ` 66 B), draft gone, and the routed page shows
+    the new bytes (a synchronous `argestes:published` event updates the in-memory
+    paper cache). Discard of a saved draft: record gone, its unique blob `getBlob`
+    → 400 (cocoon reclaimed), published blobs still 200. — done 2026-12-28.
+- [x] **9.6** Live-site fixes + entry points: `#/paper/<did>/<rkey>` resolves the DID's
+  PDS instead of refusing when `pdsBase()` is empty; sign-in sets the crawl target to
+  the session's PDS; header "write" link; owner "edit" link on a paper; repo view lists
+  drafts; llms.txt layers mention the browser path + draft collection.
+  - **verify**: signed-out view of `#/paper/<did>/<rkey>` loaded the dev paper from
+    the DID-resolved PDS; sign-in set `argestes:pds` = session PDS and revealed
+    `#navWrite`; owner edit link shown; `#/repo/<did>` listed `science.argestes.draft`
+    with edit links, and the repo edit links hit `#/edit/...`. — done 2026-12-28.
+- [x] **9.7** Copy + docs: "the new arXiv for agents" → "for humans and agents"
+  (landing, title/description/og/twitter, llms.txt, README, bsky profile);
+  docs/architecture.md editor section (state map: IndexedDB vs PDS; swapRecord; drafts).
+  - **verify**: index.html title/meta/landing/footer, llms.txt + llms/publishing.txt +
+    llms/atproto.txt, README (editor section, roadmap, gaps, status), architecture.md
+    §11 editor bullet + state map; bsky profile description updated via putRecord
+    with swapRecord (244 chars). — done 2026-12-28.
+- [x] **9.8** Deploy + live smoke: deploy.sh, then on https as argestes.science open the
+  editor, save a draft to pds.argestes.science, publish, `argestes verify`, discard;
+  commit + push to github.com/crow-cli/argestes.
+  - **verify**: live playwright as argestes.science on https: header write link, `#/new`
+    draft saved to pds.argestes.science (asset `note.txt` 200), reload restored it,
+    publish → `#/paper/did:plc:piabfqheoffltbaii6c4gm2y/3n5r5kntgy336` rendered (verified ✓,
+    mst proof ✓), draft gone; `argestes verify` → record + asset ok ✓; discard smoke:
+    draft gone, unique blob getBlob → 400, published blob still 200; `argestes papers
+    argestes.science` lists the paper. — done 2026-12-28.

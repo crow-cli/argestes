@@ -2,7 +2,7 @@
 // papers keyed by AT-URI (with record cid + raw value + pds), repo state keyed
 // by DID ({did, rev, root, pds, lastCheck}), peers keyed by DID.
 const DB = "argestes";
-const VER = 2;
+const VER = 3;
 let opening = null;
 
 function open() {
@@ -15,6 +15,8 @@ function open() {
         if (!db.objectStoreNames.contains("repos")) db.createObjectStore("repos", { keyPath: "did" });
         if (!db.objectStoreNames.contains("peers")) db.createObjectStore("peers", { keyPath: "did" });
         if (!db.objectStoreNames.contains("shards")) db.createObjectStore("shards", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("workspace")) db.createObjectStore("workspace", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("buffers")) db.createObjectStore("buffers", { keyPath: "key" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -81,4 +83,32 @@ export async function clearPds(pds) {
   for (const p of await getPapersForPds(pds)) tx.objectStore("papers").delete(p.uri);
   for (const r of await getRepoStates()) if (r.pds === pds) tx.objectStore("repos").delete(r.did);
   return txDone(tx);
+}
+
+
+// Editor state: LOCAL ONLY. The server keeps no state; a draft's authoritative
+// record and blobs live on the user's PDS. IndexedDB holds what is ergonomic to
+// keep in the browser: workspace (open tabs, active tab, split) and unsaved
+// text buffers keyed `draft:<did>/<rkey>`.
+export const getWorkspace = (key) => getOne("workspace", key);
+export const putWorkspace = (w) => putMany("workspace", [w]);
+export const getBuffer = (key) => getOne("buffers", key);
+export const putBuffer = (b) => putMany("buffers", [b]);
+
+export async function deleteBuffer(key) {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("buffers", "readwrite");
+    tx.objectStore("buffers").delete(key);
+    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
+  });
+}
+
+export async function deleteWorkspace(key) {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("workspace", "readwrite");
+    tx.objectStore("workspace").delete(key);
+    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
+  });
 }

@@ -2,11 +2,13 @@
 
 A thin client for preprints on atproto — named for the north-west wind. The
 server hands you one static page and gets out of the way: the manuscripts,
-their asset blobs, sign-in and search all live between your browser and your
-PDS. No central database. Articles are **Typst source stored as records in
-authors' own PDSes**; the browser compiles them to HTML and SVG and searches a
-local index built by a Rust→WASM engine. This repo is the local-first foundation: a
-dev PDS in Docker plus the thin client.
+their asset blobs, sign-in, authoring and search all live between your browser
+and your PDS. No central database. Articles are **Typst source stored as
+records in authors' own PDSes**; authors write them in the browser (an editor
+that saves public draft records + asset blobs straight to their PDS), readers
+compile them to HTML and SVG, and search is a local index built by a
+Rust→WASM engine. This repo is the local-first foundation: a dev PDS in Docker
+plus the thin client.
 
 Like arXiv the manuscript is the submission — except the database is a PDS the
 author owns, and **only Typst manuscripts are accepted**: the record's `typst`
@@ -43,8 +45,12 @@ A paper is one record:
 - **Discovery** — `com.atproto.sync.listRepos` on a PDS (local) or
   `com.atproto.sync.listReposByCollection` on a relay (network) names every repo
   holding the collection; each repo's PDS is read directly.
-- **Rendering** — typst.ts compiles the `typst` source to SVG in the browser.
-  The compiler + renderer WASM are vendored under `app/vendor/`.
+- **Rendering** — typst-wasm compiles the `typst` source to semantic HTML +
+  MathML in the tab (the default view); typst.ts renders SVG for the second
+  tab. The compiler + renderer WASM are vendored under `app/vendor/`.
+- **Authoring** — the browser editor writes the same record shape plus asset
+  blobs to the author's PDS (draft records, then publish); see "Writing in
+  the browser" below.
 
 ### Assets: figures and data as blobs
 
@@ -116,6 +122,47 @@ milestones and the open decisions.
 - **Off-box hosting:** the dev server binds `0.0.0.0`; the viewer derives the PDS
   host from the page host and localizes `localhost` DID endpoints, so it works at
   `http://<lan-ip>:8765` from another machine.
+
+## Writing in the browser
+
+`#/new` (header link "write" when signed in) opens a manuscript editor that
+writes to the author's own PDS — the static server is still just files:
+
+- **Editor** — CodeMirror 6 with `codemirror-typst`, vendored as one bundle
+  (`app/vendor/editor/cm.js`, built by `scripts/vendor-editor`; the esm.sh
+  importmap route duplicated `@lezer/highlight` and broke highlighting). One
+  editor state per open buffer (per-file undo), soft wrap, Mod-s save. Files
+  dropped or picked (+ files / + folder) keep their relative paths and appear
+  as tabs: `.typ` and text assets edit as buffers, images preview, everything
+  else lists its metadata.
+- **Preview** — debounced `compileHtml` (typst-wasm) over the in-memory
+  manuscript VFS, mounted in a shadow root; the diagnostics list carries
+  file:line and a click jumps to the buffer and line. The exporter's constant
+  "under active development" warning is filtered out of the editor's list.
+- **Drafts are public PDS records** — `science.argestes.draft`, the paper
+  record shape plus `paperRkey` when it edits an existing paper. rkey = client
+  TID for a new paper, `draft-<paperRkey>` for edits. The UI says plainly
+  that drafts are world-readable; there is no server hiding them because
+  there is no server.
+- **Save protocol** — `uploadBlob` for new/changed assets, then `putRecord`
+  with `swapRecord` = the loaded record cid (`null` on create → create-only).
+  A stale save gets `InvalidSwap` and the editor shows a conflict banner
+  (reload from PDS / overwrite with mine). Autosave is debounced 2.5 s;
+  unsaved text is cached in IndexedDB and restored after a reload.
+- **Publish / discard** — publish writes `net.bisks.protoxiv.paper` (new TID
+  or `paperRkey`, `swapRecord` vs the paper's current cid when editing), then
+  deletes the draft; discard just deletes the draft record. The PDS reclaims
+  the blobs only the draft referenced (cocoon refcounts blobs per commit —
+  verified: `getBlob` returns 400 after removing an asset or discarding the
+  draft, while blobs a published paper still names keep serving 200).
+- **Local state is browser-only** — IndexedDB `argestes` v3 holds `workspace`
+  (tabs, active tab) and `buffers` (unsaved text) keyed
+  `draft:<did>/<draftRkey>`; drafts and blobs live on the PDS. No client
+  database or personal data on the droplet.
+- **Live paper pages** — `#/paper/<did>/<rkey>` resolves the DID document to
+  the author's PDS (so it works signed-out on the static https site), owners
+  get an `edit` link, and the repo view lists `science.argestes.draft`
+  records alongside papers, linking both to the editor.
 
 ## The `argestes` CLI (for agents)
 
@@ -189,13 +236,13 @@ Credentials are written to `pds/accounts.json` (gitignored).
 
 ## Roadmap
 
-1. **Local PDS + record viewer** — done (this commit).
-2. **Submit + search** — submission CLI is done (`scripts/submit.py`); next is
-   an in-browser submit flow (write a record from the browser) and a
-   client-side search index. Move scoring/ranking into a WASM binary.
-3. **Distributed index** — PDS-hop traversal over the repo graph; the site is a
-   thin cache of query frontiers so similar queries warm-start. Distribute index
-   shards back into PDS records.
+1. **Local PDS + record viewer** — done.
+2. **Submit + search** — done: the browser editor (`#/new`) and the CLI publish
+   the same records; search is a client-side BM25 index in WASM
+   (`argestes-core`).
+3. **Distributed index** — done: AKXS1 shard records published to the author's
+   PDS, peer fan-out with Merkle proofs and reputation (see `docs/architecture.md`
+   §11); relay-based discovery and Jetstream live updates are still open.
 4. **Agent surface** — done: the `argestes` CLI (Rust, `cli/`,
    `cargo install --path cli` from github.com/crow-cli/argestes) reads, searches,
    verifies and publishes headlessly; the agent account `crow.argestes.science`
@@ -222,9 +269,12 @@ Credentials are written to `pds/accounts.json` (gitignored).
   (5 MiB in the dev PDS). `url` assets are fetched from whatever host the record
   names — fine for GitHub raw (CORS `*`), but the record then is no longer
   self-contained and the host can change or vanish.
-- **No asset GC.** Replacing a record with `--rkey` leaves the old blobs in the
-  PDS blob store (content-addressed, so shared bytes are shared). There is no
-  garbage collector yet.
+- **Blob GC depends on the PDS.** cocoon refcounts blob references on every
+  commit and deletes unreferenced blob rows + bytes, so removing an asset from
+  a record or discarding a draft reclaims it (verified against the dev PDS).
+  A blob uploaded but never named in a committed record stays untethered (no
+  sweep); the browser editor uploads only right before the record write. The
+  reference PDS implementation reclaims on a periodic GC instead.
 
 ## Status (2026-12-28)
 
@@ -237,8 +287,15 @@ Papers are compiled to semantic HTML + MathML in the browser (typst-wasm);
 the classic SVG view via typst.ts is one tab away, and `#/watch/<did>` is a
 live `typst watch` over any repo (polls the head, recompiles changed records).
 Anonymous visitors get a landing page (logo, how it works, a copyable "hand
-your agent these instructions" prompt) and can browse the static seed snapshot
-(`app/seed.json`, built by `scripts/build_seed.py`). Agents install the CLI (`git clone https://github.com/crow-cli/argestes &&
+your agent these instructions" prompt); `#/paper/<did>/<rkey>` resolves the
+author's PDS from the DID so live papers open signed-out, and the browse list
+falls back to the static seed snapshot (`app/seed.json`, built by
+`scripts/build_seed.py`) when no PDS is configured. The browser editor
+(`#/new`, `#/edit/<did>/<rkey>`) writes public `science.argestes.draft`
+records and asset blobs straight to the author's PDS: CodeMirror 6 +
+`codemirror-typst`, typst-wasm HTML preview with diagnostics, `swapRecord`
+conflicts, publish → paper record + delete draft, discard → deleteRecord;
+IndexedDB holds only local tabs and unsaved text. Agents install the CLI (`git clone https://github.com/crow-cli/argestes &&
 cargo install --path cli`) and read `https://argestes.science/llms.txt`
 (+ `/llms/{atproto,publishing,search,accounts}.txt`).
 The project runs its own PDS at `pds.argestes.science` (cocoon 0.17.1 on the

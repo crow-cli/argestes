@@ -364,10 +364,13 @@ What is actually built and tested (vs. the milestones in §9):
   handle typeahead, DPoP session; `oauth-client-metadata.json` or loopback client id),
   repo/record browser, Typst render via typst.ts; on https it runs in seed mode
   (static `seed.json`) with no PDS.
-- **Local store** (`app/lib/store.js`, IndexedDB db `argestes` v2): `papers`
+- **Local store** (`app/lib/store.js`, IndexedDB db `argestes` v3): `papers`
   (keyed AT-URI, with cid + raw value + pds), `repos` (`{did, rev, root, pds,
   lastCheck}`), `peers` (reputation + absence memo), `shards` (verified AKXS1
-  blobs keyed `${did}/${rkey}`, re-CID-checked on read).
+  blobs keyed `${did}/${rkey}`, re-CID-checked on read), and — editor only —
+  `workspace` (`{key, tabs, active, at}`) and `buffers` (`{key, texts, at}`)
+  keyed `draft:<did>/<draftRkey>`. No manuscript bytes or draft state live on
+  the droplet.
 - **Crawl** (M3): warm start paints from IndexedDB, then `listRepos` compares
   `rev` per repo; changed repo → `getRepo?since=<rev>` diff CAR (new repo →
   full `getRepo`) → `parse_repo_diff` → changed records verified and upserted.
@@ -399,3 +402,32 @@ What is actually built and tested (vs. the milestones in §9):
 - **A11y / small screens**: skip link, focus-visible outline, `role=status
   aria-live=polite` status, labelled inputs, route changes focus `#view`,
   contrast fixes, ≤640 px layout with no horizontal overflow at 390 px.
+
+- **Browser editor** (Phase 9, `app/editor.js` + `app/lib/{draft,editor-cm,tid}.js`):
+  routes `#/new` and `#/edit/<did>/<rkey>` (a draft rkey, its
+  `draft-<paperRkey>` copy, a published paper seeded as an edit copy, or a
+  fresh TID). CodeMirror 6 + `codemirror-typst` from the vendored bundle
+  `app/vendor/editor/cm.js` (built by `scripts/vendor-editor`; one copy of
+  `@codemirror/state`/`@lezer/highlight`), one `EditorState` per buffer, tabs
+  for `main.typ` + text assets, binary tab (image preview / metadata).
+  Debounced `compileHtml` over the in-memory VFS renders the HTML preview in a
+  shadow root; diagnostics carry `file:line` and clicking jumps (`resolvePath`
+  suffix-matches the VFS path to the buffer, `gotoLine`). The exporter's
+  constant "under active development" warning is filtered out.
+  **State map:** the authoritative manuscript is a PUBLIC draft record in
+  `science.argestes.draft` (paper shape + `paperRkey?`) on the author's PDS,
+  with asset bytes as blobs; rkey is a client TID for a new paper and
+  `draft-<paperRkey>` for edits. IndexedDB keeps only `workspace` (tabs,
+  active tab) and unsaved `buffers`. Save = `uploadBlob` dirty assets then
+  `putRecord(swapRecord = loaded cid, null on create)`; a stale save returns
+  `InvalidSwap` and the editor offers reload/overwrite. Publish = save →
+  `putRecord` `net.bisks.protoxiv.paper` (create-only for new, `swapRecord`
+  against the paper's current cid when editing) → `deleteRecord` draft;
+  discard = `deleteRecord` draft. cocoon refcounts `public_blob_refs` per
+  commit and calls `deleteUnreferencedBlob`, so blobs only the draft named are
+  reclaimed (verified: `getBlob` 400 after removing an asset / discarding;
+  published blobs stay 200). A publish dispatches `argestes:published` so the
+  app folds the new record into its in-memory paper cache before routing.
+  On the static https site `#/paper/<did>/<rkey>` resolves the DID document to
+  the author's PDS (works signed-out); sign-in points the crawler at the
+  session's PDS (`argestes:pds` auto, cleared on sign-out).
