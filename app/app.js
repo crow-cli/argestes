@@ -1,9 +1,10 @@
 // app.js — argestes thin client: a hash-routed viewer over a PDS with a local
 // WASM search index and CID verification. Everything is client-side; the
 // server only hands out the page.
-import { COLLECTION, pdsBase, setPdsBase, listPapers, listRepos, describeRepo,
-         listRecords, getRecord, getProofCar, resolveIdentity, toPaper, fetchAsset,
-         resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
+import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
+         listRecords, getRecord, getProofCar, getRepoCar, resolveIdentity, toPaper,
+         fetchAsset, resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
+import * as store from "./lib/store.js";
 import { renderTypst } from "./lib/typst.js";
 import { engine } from "./lib/engine.js";
 
@@ -12,11 +13,14 @@ const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(
 const fmtDate = (ms) => ms ? new Date(ms).toISOString().slice(0,10) : "undated";
 
 let papers = [];
-let loaded = false;
+let loaded = false;     // hydrated (from IndexedDB or the PDS)
 let eng = null;         // argestes-core wasm module
 let index = null;       // WASM SearchIndex
 let indexMs = 0;
-const state = { query: "" };
+const state = { query: "", crawl: "" };
+let crawlEpoch = 0;     // bumps when the configured PDS changes
+let refreshing = null;
+let lastRefresh = 0;
 
 // --- the WASM engine + local index -------------------------------------------
 async function initEngine() {
@@ -46,13 +50,87 @@ function buildIndex() {
   indexMs = performance.now() - t0;
 }
 
+// --- warm start + delta crawl (M3) -------------------------------------------
+// Papers live in IndexedDB; a load paints from cache first, then lists the
+// PDS repos and fetches only what changed: full getRepo CAR for a new repo,
+// getRepo?since=<rev> diff CAR for a moved one. parse_repo_diff (WASM) checks
+// every block hash and hands back the changed records.
+function upsertPapers(more) {
+  if (!more.length) return false;
+  const byUri = new Map(papers.map(p => [p.uri, p]));
+  for (const p of more) byUri.set(p.uri, p);
+  papers = [...byUri.values()].sort((a, b) => b.createdAt - a.createdAt);
+  return true;
+}
+
+async function hydrate() {
+  await engineReady;
+  try {
+    const cached = await store.getPapersForPds(pdsBase());
+    if (cached.length) {
+      papers = cached.sort((a, b) => b.createdAt - a.createdAt);
+      buildIndex();
+      loaded = true;
+      state.crawl = "warm start from IndexedDB · checking PDS…";
+    }
+  } catch (e) { console.warn("argestes: IndexedDB unavailable", e); }
+}
+
+async function doRefresh() {
+  if (!eng) return;
+  const pds = pdsBase();
+  const epoch = crawlEpoch;
+  const t0 = performance.now();
+  const repos = await listRepos();
+  const states = new Map((await store.getRepoStates()).filter(s => s.pds === pds).map(s => [s.did, s]));
+  let changed = false, fetched = 0, diffBytes = 0, added = 0, failed = 0;
+  for (const r of repos) {
+    if (epoch !== crawlEpoch) return;
+    const st = states.get(r.did);
+    if (st && st.rev === r.rev) continue;       // head unchanged → nothing to fetch
+    try {
+      const car = await getRepoCar(r.did, st?.rev);   // undefined since → full repo
+      const diff = JSON.parse(eng.parse_repo_diff(car));  // "{}" on parse failure
+      if (!diff.records) throw new Error("CAR rejected");
+      const id = await resolveIdentity(r.did);
+      const recs = diff.records.filter(x => x.collection === COLLECTION);
+      const ps = recs.map(x => toPaper(id, `at://${r.did}/${x.collection}/${x.rkey}`, x.value, x.cid)).filter(Boolean);
+      for (const p of ps) p.pds = pds;
+      if (upsertPapers(ps)) { changed = true; added += ps.length; }
+      await store.putPapers(ps);
+      await store.putRepoState({ did: r.did, rev: r.rev, root: r.head || diff.root, pds, lastCheck: Date.now() });
+      fetched++; diffBytes += car.length;
+      if (st?.rev) state.crawl = `delta: +${ps.length} record${ps.length === 1 ? "" : "s"} from ${String(r.did).slice(8, 16)}… (${car.length} B)`;
+    } catch (e) {
+      failed++;
+      console.warn("argestes: repo refresh failed", r.did, e);
+    }
+  }
+  if (changed) { buildIndex(); loaded = true; }
+  const ms = performance.now() - t0;
+  state.crawl = fetched
+    ? `crawled ${fetched} repo${fetched === 1 ? "" : "s"} · ${diffBytes} B${added ? ` · +${added} paper${added === 1 ? "" : "s"}` : ""} · ${ms.toFixed(0)} ms`
+    : `PDS up to date · ${repos.length} repo${repos.length === 1 ? "" : "s"} · ${ms.toFixed(0)} ms`;
+  if (failed) state.crawl += ` · ${failed} failed`;
+  loaded = true;
+}
+
+function refreshAll() {
+  if (refreshing) return refreshing;
+  if (Date.now() - lastRefresh < 1500) return Promise.resolve();
+  refreshing = doRefresh().catch(e => {
+    state.crawl = "crawl error: " + (e.message || e);
+  }).finally(() => { refreshing = null; lastRefresh = Date.now(); if ($("status")) paint(); });
+  return refreshing;
+}
+
 // --- PDS config bar ----------------------------------------------------------
 function renderConfig() {
   $("pdsUrl").value = pdsBase();
   $("pdsForm").onsubmit = (e) => {
     e.preventDefault();
     setPdsBase($("pdsUrl").value.trim());
-    papers = []; loaded = false; index = null; state.query = "";
+    crawlEpoch++; papers = []; loaded = false; index = null; state.query = ""; state.crawl = "";
     route();
   };
 }
@@ -84,7 +162,7 @@ function renderAuth() {
       const id = await resolveHandle(h);
       const sess = await createSession(id, pw);
       setPdsBase(sess.pds);
-      papers = []; loaded = false; index = null; state.query = "";
+      crawlEpoch++; papers = []; loaded = false; index = null; state.query = ""; state.crawl = "";
       $("pdsUrl").value = pdsBase();
       renderAuth();
       route();
@@ -120,15 +198,17 @@ async function renderList() {
   $("q").addEventListener("input", e => { state.query = e.target.value; paint(); });
   if (!loaded) {
     try {
-      papers = await listPapers();
+      await hydrate();
+      if (loaded) paint();            // warm: paint from IndexedDB before the network
       await engineReady;
-      if (!index) buildIndex();
-      loaded = true;
+      if (!index) { buildIndex(); loaded = true; }
     } catch (e) {
       $("status").textContent = "error: " + (e.message||e);
       return;
     }
   }
+  paint();
+  try { await refreshAll(); } catch (e) { /* reported in state.crawl */ }
   paint();
 }
 
@@ -154,7 +234,8 @@ function paint() {
     shown = papers;
   }
   const idx = index ? ` · ${index.doc_count()} docs, ${index.term_count()} terms (indexed in ${indexMs.toFixed(0)} ms)` : "";
-  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}`;
+  const crawl = state.crawl ? ` · ${state.crawl}` : "";
+  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}${crawl}`;
   $("cards").innerHTML = shown.length ? shown.map(cardHtml).join("")
     : `<div class="empty">no papers${q?" match":""} — <a href="#/repos">browse repos</a></div>`;
 }

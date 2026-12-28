@@ -89,6 +89,23 @@ export async function getRecord(did, collection, rkey) {
   return getJson(`${id.pds}/xrpc/com.atproto.repo.getRecord?${q}`);
 }
 
+// Head of a repo: {cid, rev} (~120 B). Cheap freshness check.
+export async function getLatestCommit(did) {
+  const id = await resolveIdentity(did);
+  return getJson(`${id.pds}/xrpc/com.atproto.sync.getLatestCommit?did=${encodeURIComponent(did)}`);
+}
+
+// Repo CAR: full repo, or the diff since `since` rev (`?since=`). Blocks are
+// hash-checked against their CIDs by the WASM engine (parse_repo_diff).
+export async function getRepoCar(did, since) {
+  const id = await resolveIdentity(did);
+  const q = new URLSearchParams({ did });
+  if (since) q.set("since", since);
+  const res = await fetch(`${id.pds}/xrpc/com.atproto.sync.getRepo?${q}`);
+  if (!res.ok) throw new Error(`${res.status} getRepo ${String(did).slice(0, 24)}…`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 // MST proof CAR for a record: com.atproto.sync.getRecord returns the commit +
 // the MST path + the record block. Verified in the WASM engine.
 export async function getProofCar(did, collection, rkey) {

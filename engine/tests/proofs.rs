@@ -1,6 +1,6 @@
 //! MST proof verification against real `sync.getRecord` CARs from the dev PDS.
 
-use argestes_core::{proof_summary, verify_absence_proof, verify_inclusion_proof};
+use argestes_core::{parse_repo_diff, proof_summary, verify_absence_proof, verify_inclusion_proof, verify_record_cid};
 
 const KEY: &str = "net.bisks.protoxiv.paper/3n5qn3wsgak2o";
 const VCID: &str = "bafyreig6eukuxddrmt2tipppwi5kb4vsso3ietugqgeryaa3ccs2lfkhum";
@@ -29,4 +29,25 @@ fn absence_proof_verifies() {
     let car = std::fs::read("tests/fixtures/proof-absence.car").unwrap();
     assert!(verify_absence_proof(&car, ABSENT));
     assert!(!verify_absence_proof(&car, KEY));
+}
+
+
+#[test]
+fn repo_diff_car_yields_the_new_record() {
+    // real sync.getRepo?since=<rev> diff CAR captured after submit.py added one paper
+    let car = std::fs::read("tests/fixtures/diff-1.car").unwrap();
+    let diff: serde_json::Value = serde_json::from_str(&parse_repo_diff(&car)).unwrap();
+    assert_eq!(diff["did"], "did:plc:lig32gjd66xlkku7x2re3vks");
+    assert_eq!(diff["rev"], "3n5qsgdo7kc2o");
+    let recs = diff["records"].as_array().unwrap();
+    assert_eq!(recs.len(), 1, "{diff}");
+    let rec = &recs[0];
+    assert_eq!(rec["collection"], "net.bisks.protoxiv.paper");
+    assert_eq!(rec["rkey"], "3n5qsgdo3nc2o");
+    assert_eq!(rec["value"]["title"], "Delta Crawl Test");
+    let cid = rec["cid"].as_str().unwrap();
+    // the decoded value re-encodes to the same CID the MST entry points at
+    assert!(verify_record_cid(&rec["value"].to_string(), cid), "{rec}");
+    // garbage fails closed
+    assert_eq!(parse_repo_diff(b"not a car"), "{}");
 }

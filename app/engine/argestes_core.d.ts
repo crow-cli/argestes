@@ -35,6 +35,13 @@ export function cid_for_raw(data: Uint8Array): string;
 export function encode_dag_cbor_json(value_json: string): Uint8Array | undefined;
 
 /**
+ * Parse a `sync.getRepo` CAR (full or `since=rev` diff) into JSON:
+ * `{did, rev, root, commit, records:[{collection, rkey, key, cid, value}], missing:[key]}`.
+ * Every block in the CAR is hash-checked against its CID before use.
+ */
+export function parse_repo_diff(car_bytes: Uint8Array): string;
+
+/**
  * Summary of a proof CAR as JSON, or "{}" if it does not parse.
  */
 export function proof_summary(car_bytes: Uint8Array): string;
@@ -75,6 +82,7 @@ export interface InitOutput {
     readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
     readonly cid_for_raw: (a: number, b: number) => [number, number];
     readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
+    readonly parse_repo_diff: (a: number, b: number) => [number, number];
     readonly proof_summary: (a: number, b: number) => [number, number];
     readonly verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
     readonly verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;

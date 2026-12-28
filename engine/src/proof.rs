@@ -69,6 +69,41 @@ fn decode_node(data: &[u8]) -> Option<Node> {
     Some(Node { l, entries })
 }
 
+/// A decoded MST node with full keys (prefix applied), for enumeration.
+pub struct FullNode {
+    pub l: Option<String>,
+    pub entries: Vec<(String, String, Option<String>)>,
+}
+
+pub fn decode_full_node(data: &[u8]) -> Option<FullNode> {
+    let node = cbor::decode(data)?;
+    let l = match node.get("l") {
+        None | Some(Cbor::Null) => None,
+        Some(v) => Some(link_string(v)?),
+    };
+    let mut entries = Vec::new();
+    let mut last = String::new();
+    for e in node.get("e")?.as_array()? {
+        let p = usize::try_from(e.get("p")?.as_int()?).ok()?;
+        let suffix = std::str::from_utf8(e.get("k")?.as_bytes()?).ok()?;
+        if p > last.len() {
+            return None;
+        }
+        let full = format!("{}{}", &last[..p], suffix);
+        if !last.is_empty() && full <= last {
+            return None;
+        }
+        let v = link_string(e.get("v")?)?;
+        let t = match e.get("t") {
+            None | Some(Cbor::Null) => None,
+            Some(v) => Some(link_string(v)?),
+        };
+        entries.push((full.clone(), v, t));
+        last = full;
+    }
+    Some(FullNode { l, entries })
+}
+
 enum Item {
     Tree(String),
     Leaf(String, String),

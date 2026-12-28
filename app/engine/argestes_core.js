@@ -136,6 +136,28 @@ export function encode_dag_cbor_json(value_json) {
 }
 
 /**
+ * Parse a `sync.getRepo` CAR (full or `since=rev` diff) into JSON:
+ * `{did, rev, root, commit, records:[{collection, rkey, key, cid, value}], missing:[key]}`.
+ * Every block in the CAR is hash-checked against its CID before use.
+ * @param {Uint8Array} car_bytes
+ * @returns {string}
+ */
+export function parse_repo_diff(car_bytes) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.parse_repo_diff(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Summary of a proof CAR as JSON, or "{}" if it does not parse.
  * @param {Uint8Array} car_bytes
  * @returns {string}

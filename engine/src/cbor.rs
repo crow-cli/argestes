@@ -78,10 +78,17 @@ fn write_value(v: &Value, out: &mut Vec<u8>) -> bool {
             }
         }
         Value::Object(m) => {
-            // {"$link": "<cid>"} — single-key link object.
+            // {"$link": "<cid>"} — single-key link object; {"$bytes": "<base64>"}
+            // — single-key byte-string object (atproto JSON for bytes fields).
             if m.len() == 1 {
                 if let Some(Value::String(s)) = m.get("$link") {
                     return write_link(s, out);
+                }
+                if let Some(Value::String(s)) = m.get("$bytes") {
+                    let Some(bytes) = b64_decode(s) else { return false };
+                    write_head(2, bytes.len() as u64, out);
+                    out.extend_from_slice(&bytes);
+                    return true;
                 }
             }
             let mut keys: Vec<&String> = m.keys().collect();
@@ -99,6 +106,90 @@ fn write_value(v: &Value, out: &mut Vec<u8>) -> bool {
         }
     }
     true
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 (with padding) — the atproto JSON form for `$bytes`.
+pub fn b64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let mut buf: u32 = 0;
+    let mut bits = 0u32;
+    for ch in s.bytes() {
+        if ch == b'=' || ch == b'\n' || ch == b'\r' {
+            continue;
+        }
+        let v = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => ch - b'a' + 26,
+            b'0'..=b'9' => ch - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// DAG-CBOR → the JSON shape XRPC returns: maps become objects, links become
+/// `{"$link": cid}`, bytes become `{"$bytes": base64}`.
+pub fn to_json(v: &Cbor) -> Value {
+    match v {
+        Cbor::Int(i) => Value::Number((*i).into()),
+        Cbor::Float(f) => serde_json::Number::from_f64(*f).map(Value::Number).unwrap_or(Value::Null),
+        Cbor::Bool(b) => Value::Bool(*b),
+        Cbor::Null => Value::Null,
+        Cbor::Text(s) => Value::String(s.clone()),
+        Cbor::Bytes(b) => {
+            let mut m = serde_json::Map::new();
+            m.insert("$bytes".into(), Value::String(b64_encode(b)));
+            Value::Object(m)
+        }
+        Cbor::Array(a) => Value::Array(a.iter().map(to_json).collect()),
+        Cbor::Map(m) => {
+            let mut o = serde_json::Map::new();
+            for (k, x) in m {
+                o.insert(k.clone(), to_json(x));
+            }
+            Value::Object(o)
+        }
+        Cbor::Tag(tag, inner) => {
+            if *tag == 42 {
+                if let Cbor::Bytes(b) = inner.as_ref() {
+                    if b.first() == Some(&0x00) {
+                        if let Some(s) = crate::cid::cid_string_from_wire(&b[1..]) {
+                            let mut m = serde_json::Map::new();
+                            m.insert("$link".into(), Value::String(s));
+                            return Value::Object(m);
+                        }
+                    }
+                }
+            }
+            let mut m = serde_json::Map::new();
+            m.insert("$tag".into(), Value::Number((*tag).into()));
+            m.insert("$value".into(), to_json(inner));
+            Value::Object(m)
+        }
+    }
 }
 
 /// Canonical DAG-CBOR encoding of a JSON record value. None if the value
@@ -381,6 +472,18 @@ mod decode_tests {
         assert!(decode(&bytes[..bytes.len() - 1]).is_some() || true);
         assert!(decode(&[0xff]).is_none());
         assert!(decode(&[]).is_none());
+    }
+
+    #[test]
+    fn bytes_and_to_json_roundtrip() {
+        let v = json!({"b": {"$bytes": "aGVsbG8="}, "link": {"$link": crate::cid::cid_for_raw(b"x")}, "n": 3});
+        let bytes = encode_dag_cbor(&v).unwrap();
+        let c = decode(&bytes).unwrap();
+        let back = to_json(&c);
+        assert_eq!(back, v);
+        assert_eq!(b64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(b64_encode(b"hello"), "aGVsbG8=");
+        assert_eq!(b64_decode("@@@"), None);
     }
 
     #[test]

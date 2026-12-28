@@ -52,6 +52,26 @@ Trajectory: **1 → 2 → 3 → 4 → 5 → 6** (hosting last, after local dev i
 - [x] **5.2** `verify_inclusion_proof(root_cid, car_bytes, key, expected_value_cid)` and `verify_absence_proof(root_cid, car_bytes, key)`.
   - **verify**: real getRecord proof true; absent rkey absence proof true; flip a byte / wrong key → false. — done 2026-12-28: `engine/src/proof.rs` (`mst_walk` over the atproto MST: `p`/`k`/`t`/`l`, layer = leading-zero bits of sha-256 in 2-bit steps); wasm exports `verify_inclusion_proof`, `verify_absence_proof`, `proof_summary`; `cargo test` 17 unit + 2 fixture + 2 proof tests pass (real inclusion/absence CARs true, tampered value/byte false); browser paper page shows `mst proof ✓` (getProofCar → wasm), console errors []
 
+## Phase 5A — local persistence + delta crawl (M3)
+- [x] **5A.1** IndexedDB store (`app/lib/store.js`): papers keyed by AT-URI (with record cid + raw value), repo state `{did, rev, root, pds, lastCheck}`, peer table.
+  - **verify**: values survive reload; no localStorage size limits; `store` open/upgrade works. — done 2026-12-28: db `argestes` stores papers/repos/peers; playwright read back 6 papers from IDB; warm reload built index in 7 ms from cache.
+- [x] **5A.2** Warm start: hydrate papers from IndexedDB before network; build index; then `sync.getLatestCommit` per known repo; unchanged rev → skip; changed rev → `sync.getRepo?since=rev` diff CAR → engine `parse_repo_diff` → upsert records.
+  - **verify**: reload serves cached list with no `listRecords`; `submit.py` a new paper → next load shows it, status reports a delta fetch (~700 B) not a full crawl. — done 2026-12-28: warm reload 0 getRepo requests (`PDS up to date · 3 repos · 13 ms`); submit to alice while tab open → reload fetched one `getRepo?did=…&since=3n5qn5tp3o22o` 862 B → `+1 paper`, indexed in 7 ms, `moraine` search finds it; console errors []. Engine: `parse_repo_diff` + `Cbor::to_json` + `$bytes` (`cargo test` 18 unit + 3 integration tests).
+
+## Phase 5B — shards (AKXS1) + peer fan-out (M4)
+- [ ] **5B.1** Engine shard codec: `bucket(term) = u16(sha256(term)) % 256`, `AKXS1` canonical sorted shard bytes, build from docs, decode + BM25 query; wasm exports.
+  - **verify**: cargo tests round-trip a synthetic corpus; bucket of known terms stable.
+- [ ] **5B.2** Publish: bucket `science.argestes.shard` records `{bucket, version, blob, summary, bloom, peers}` rkey `bNNN`; `uploadBlob` + `putRecord` via session; button "publish shards".
+  - **verify**: alice.test publishes; repo shows 256 (or touched-bucket) shard records with blob cids; record CID verifies.
+- [ ] **5B.3** Peer fan-out: find peers (repo list + shard `peers`), for query buckets `sync.getRecord` proof → verify inclusion/absence → `getBlob` shard → decode → merge hits; verify hits with record proofs; reputation (tampered shard → demote).
+  - **verify**: two browser profiles: alice publishes, bob (empty local index) finds alice's paper via her shard, proof ✓; tampered shard → rejected + peer demoted.
+
+## Phase 5C — recommendations + warm start + polish (M5)
+- [ ] **5C.1** Local profile (viewed/pinned term weights, authors, categories) + query-less recommendations strip ranked BM25(profile) + recency + author affinity; cached query frontier (tokens → buckets/peers/top docs) warm-starts repeated queries.
+  - **verify**: view a paper → reload → recommendation strip proposes related paper; repeated query hits frontier cache.
+- [ ] **5C.2** Small-screen / keyboard / a11y pass: responsive layout ≤ 390 px, focus-visible, labels on inputs, aria-live status, skip link, contrast.
+  - **verify**: playwright 390×844 screenshot no horizontal overflow; keyboard tab reaches search → first card; console clean.
+
 ## Phase 6 — HOSTING (do at the END, after local dev; see TODO.md)
 - [ ] **6.1** Cloudflare Registrar: create registrant contact (BLOCKED: needs user's real name/street/city/state/zip/country/phone/email — ask user), buy `argestes.science` ($10.18/yr), auto-renew.
 - [ ] **6.2** DNS zone + A @ → 45.55.154.67 (proxied) + www CNAME; SSL/TLS Full (strict) with a Cloudflare origin cert (or Caddy ACME).

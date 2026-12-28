@@ -9,6 +9,7 @@ mod cbor;
 mod cid;
 mod index;
 mod proof;
+mod repo;
 
 use wasm_bindgen::prelude::*;
 
@@ -72,6 +73,16 @@ pub fn verify_absence_proof(car_bytes: &[u8], key: &str) -> bool {
         Some(p) => matches!(proof::mst_walk(&p.car, &p.data_root, key), proof::Walk::Absent),
         None => false,
     }
+}
+
+/// Parse a `sync.getRepo` CAR (full or `since=rev` diff) into JSON:
+/// `{did, rev, root, commit, records:[{collection, rkey, key, cid, value}], missing:[key]}`.
+/// Every block in the CAR is hash-checked against its CID before use.
+#[wasm_bindgen]
+pub fn parse_repo_diff(car_bytes: &[u8]) -> String {
+    repo::parse_repo_diff(car_bytes)
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "{}".to_string())
 }
 
 /// Summary of a proof CAR as JSON, or "{}" if it does not parse.

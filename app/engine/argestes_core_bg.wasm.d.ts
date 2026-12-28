@@ -11,6 +11,7 @@ export const searchindex_term_count: (a: number) => number;
 export const cid_for_dag_cbor: (a: number, b: number) => [number, number];
 export const cid_for_raw: (a: number, b: number) => [number, number];
 export const encode_dag_cbor_json: (a: number, b: number) => [number, number];
+export const parse_repo_diff: (a: number, b: number) => [number, number];
 export const proof_summary: (a: number, b: number) => [number, number];
 export const verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
 export const verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
