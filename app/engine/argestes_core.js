@@ -79,6 +79,27 @@ export class SearchIndex {
 if (Symbol.dispose) SearchIndex.prototype[Symbol.dispose] = SearchIndex.prototype.free;
 
 /**
+ * Build every non-empty AKXS1 bucket shard from docs JSON. Returns
+ * `[{bucket, summary, blob (base64), bloom (base64)}]`.
+ * @param {string} docs_json
+ * @returns {string}
+ */
+export function build_shards(docs_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(docs_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.build_shards(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * CIDv1 (dag-cbor codec) for encoded bytes.
  * @param {Uint8Array} data
  * @returns {string}
@@ -158,6 +179,30 @@ export function parse_repo_diff(car_bytes) {
 }
 
 /**
+ * Record proven by a `sync.getRecord` CAR for `key`, as JSON `{cid, value}`;
+ * "{}" if the key is absent or the proof does not verify.
+ * @param {Uint8Array} car_bytes
+ * @param {string} key
+ * @returns {string}
+ */
+export function proof_record(car_bytes, key) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.proof_record(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Summary of a proof CAR as JSON, or "{}" if it does not parse.
  * @param {Uint8Array} car_bytes
  * @returns {string}
@@ -169,6 +214,82 @@ export function proof_summary(car_bytes) {
         const ptr0 = passArray8ToWasm0(car_bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.proof_summary(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Sorted unique bucket ids for a query's terms, as a JSON array.
+ * @param {string} query
+ * @returns {string}
+ */
+export function query_buckets(query) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.query_buckets(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Bucket id for a term: `u16_le(sha256(term)) % 256` (= first hash byte).
+ * @param {string} term
+ * @returns {number}
+ */
+export function shard_bucket(term) {
+    const ptr0 = passStringToWasm0(term, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.shard_bucket(ptr0, len0);
+    return ret >>> 0;
+}
+
+/**
+ * BM25 search inside one AKXS1 shard blob → `[{uri, cid, title, score}]`.
+ * @param {Uint8Array} shard_bytes
+ * @param {string} query
+ * @param {number} limit
+ * @returns {string}
+ */
+export function shard_search(shard_bytes, query, limit) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArray8ToWasm0(shard_bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.shard_search(ptr0, len0, ptr1, len1, limit);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Validate an AKXS1 shard blob → `{docs, terms, bytes}` or "{}".
+ * @param {Uint8Array} shard_bytes
+ * @returns {string}
+ */
+export function shard_summary(shard_bytes) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passArray8ToWasm0(shard_bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.shard_summary(ptr0, len0);
         deferred2_0 = ret[0];
         deferred2_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);

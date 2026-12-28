@@ -1,6 +1,6 @@
 //! MST proof verification against real `sync.getRecord` CARs from the dev PDS.
 
-use argestes_core::{parse_repo_diff, proof_summary, verify_absence_proof, verify_inclusion_proof, verify_record_cid};
+use argestes_core::{parse_repo_diff, proof_record, proof_summary, verify_absence_proof, verify_inclusion_proof, verify_record_cid};
 
 const KEY: &str = "net.bisks.protoxiv.paper/3n5qn3wsgak2o";
 const VCID: &str = "bafyreig6eukuxddrmt2tipppwi5kb4vsso3ietugqgeryaa3ccs2lfkhum";
@@ -50,4 +50,22 @@ fn repo_diff_car_yields_the_new_record() {
     assert!(verify_record_cid(&rec["value"].to_string(), cid), "{rec}");
     // garbage fails closed
     assert_eq!(parse_repo_diff(b"not a car"), "{}");
+}
+
+
+#[test]
+fn proof_record_returns_the_verified_value() {
+    let car = std::fs::read("tests/fixtures/proof-inclusion.car").unwrap();
+    let v: serde_json::Value = serde_json::from_str(&proof_record(&car, KEY)).unwrap();
+    assert_eq!(v["cid"], VCID);
+    assert!(v["value"]["title"].as_str().unwrap().contains("Figures"), "{v}");
+    assert!(verify_record_cid(&v["value"].to_string(), VCID));
+    // absent key -> "{}"
+    let abs = std::fs::read("tests/fixtures/proof-absence.car").unwrap();
+    assert_eq!(proof_record(&abs, ABSENT), "{}");
+    // tampered record block -> "{}"
+    let mut bad = car.clone();
+    let n = bad.len();
+    bad[n - 10] ^= 0xff;
+    assert_eq!(proof_record(&bad, KEY), "{}");
 }

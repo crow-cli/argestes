@@ -20,6 +20,12 @@ export class SearchIndex {
 }
 
 /**
+ * Build every non-empty AKXS1 bucket shard from docs JSON. Returns
+ * `[{bucket, summary, blob (base64), bloom (base64)}]`.
+ */
+export function build_shards(docs_json: string): string;
+
+/**
  * CIDv1 (dag-cbor codec) for encoded bytes.
  */
 export function cid_for_dag_cbor(data: Uint8Array): string;
@@ -42,9 +48,35 @@ export function encode_dag_cbor_json(value_json: string): Uint8Array | undefined
 export function parse_repo_diff(car_bytes: Uint8Array): string;
 
 /**
+ * Record proven by a `sync.getRecord` CAR for `key`, as JSON `{cid, value}`;
+ * "{}" if the key is absent or the proof does not verify.
+ */
+export function proof_record(car_bytes: Uint8Array, key: string): string;
+
+/**
  * Summary of a proof CAR as JSON, or "{}" if it does not parse.
  */
 export function proof_summary(car_bytes: Uint8Array): string;
+
+/**
+ * Sorted unique bucket ids for a query's terms, as a JSON array.
+ */
+export function query_buckets(query: string): string;
+
+/**
+ * Bucket id for a term: `u16_le(sha256(term)) % 256` (= first hash byte).
+ */
+export function shard_bucket(term: string): number;
+
+/**
+ * BM25 search inside one AKXS1 shard blob → `[{uri, cid, title, score}]`.
+ */
+export function shard_search(shard_bytes: Uint8Array, query: string, limit: number): string;
+
+/**
+ * Validate an AKXS1 shard blob → `{docs, terms, bytes}` or "{}".
+ */
+export function shard_summary(shard_bytes: Uint8Array): string;
 
 /**
  * Verify a `sync.getRecord` CAR (for a missing rkey) proves `key` is absent.
@@ -72,6 +104,21 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly build_shards: (a: number, b: number) => [number, number];
+    readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
+    readonly cid_for_raw: (a: number, b: number) => [number, number];
+    readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
+    readonly parse_repo_diff: (a: number, b: number) => [number, number];
+    readonly proof_record: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly proof_summary: (a: number, b: number) => [number, number];
+    readonly query_buckets: (a: number, b: number) => [number, number];
+    readonly shard_bucket: (a: number, b: number) => number;
+    readonly shard_search: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly shard_summary: (a: number, b: number) => [number, number];
+    readonly verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
+    readonly verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;
+    readonly verify_record_cid: (a: number, b: number, c: number, d: number) => number;
     readonly __wbg_searchindex_free: (a: number, b: number) => void;
     readonly searchindex_add_doc: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly searchindex_clear: (a: number) => void;
@@ -79,19 +126,10 @@ export interface InitOutput {
     readonly searchindex_new: () => number;
     readonly searchindex_search: (a: number, b: number, c: number, d: number) => [number, number];
     readonly searchindex_term_count: (a: number) => number;
-    readonly cid_for_dag_cbor: (a: number, b: number) => [number, number];
-    readonly cid_for_raw: (a: number, b: number) => [number, number];
-    readonly encode_dag_cbor_json: (a: number, b: number) => [number, number];
-    readonly parse_repo_diff: (a: number, b: number) => [number, number];
-    readonly proof_summary: (a: number, b: number) => [number, number];
-    readonly verify_absence_proof: (a: number, b: number, c: number, d: number) => number;
-    readonly verify_inclusion_proof: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
-    readonly verify_raw_cid: (a: number, b: number, c: number, d: number) => number;
-    readonly verify_record_cid: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

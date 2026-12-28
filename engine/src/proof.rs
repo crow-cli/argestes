@@ -104,6 +104,18 @@ pub fn decode_full_node(data: &[u8]) -> Option<FullNode> {
     Some(FullNode { l, entries })
 }
 
+/// The record a `sync.getRecord` CAR proves for `key`: `{cid, value}` or None
+/// if the proof is invalid or the key is absent. All blocks are hash-checked.
+pub fn proof_record(car_bytes: &[u8], key: &str) -> Option<serde_json::Value> {
+    let p = parse_proof(car_bytes)?;
+    let v = match mst_walk(&p.car, &p.data_root, key) {
+        Walk::Found(v) => v,
+        _ => return None,
+    };
+    let val = cbor::decode(p.car.get(&v)?)?;
+    Some(serde_json::json!({"cid": v, "value": cbor::to_json(&val)}))
+}
+
 enum Item {
     Tree(String),
     Leaf(String, String),

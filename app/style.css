@@ -30,7 +30,9 @@ nav a:hover { text-decoration: none; color: var(--ink); }
 .pdsbar label { color: var(--muted); font-size: 0.85rem; }
 .pdsbar input { flex: 1; max-width: 340px; font-family: var(--mono); font-size: 0.85rem; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 
-.filters input { width: 100%; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; font-size: 1rem; background: var(--card); margin-bottom: 0.75rem; }
+.filters { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.filters input { flex: 1 1 260px; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; font-size: 1rem; background: var(--card); }
+.pubstatus { color: var(--muted); font-size: 0.85rem; }
 .status { color: var(--muted); font-size: 0.9rem; margin: 0.5rem 0 1rem; }
 .status.err { color: #b91c1c; }
 .empty { color: var(--muted); padding: 2rem 0; }

@@ -22,8 +22,8 @@ preprint viewer + client-side search engine on atproto.
 - [x] tokenizer + postings + BM25 search index (addDoc, search) — done 2026-12-28: wasm, 5 docs / 2997 terms, blob query 0.5 ms
 - [x] persist index locally (IndexedDB) — warm start — done 2026-12-28: `app/lib/store.js` caches papers (cid+raw value) + repo revs; warm reload rebuilt the index from cache in 7 ms with zero getRepo calls
 - [x] delta crawl: getLatestCommit → getRepo?since → index new records (M3) — done 2026-12-28: `parse_repo_diff` (WASM) on real diff CAR; submit.py paper while tab open → one 862 B `since` fetch → +1 paper indexed & searchable
-- [ ] shard format (AKXS1) + bucket records `science.argestes.shard` (M4)
-- [ ] peer fan-out + proof verification + reputation (M4)
+- [x] shard format (AKXS1) + bucket records `science.argestes.shard` (M4) — done 2026-12-28: `engine/src/shard.rs` codec + `build_shards`/`shard_search` wasm; `publishShards` uploaded 256 bucket records (256 KB) from alice.test
+- [x] peer fan-out + proof verification + reputation (M4) — done 2026-12-28: shard records via `sync.getRecord` proof → blob CID check → `shard_search` → record proof verify → folded into local index; tampered blob rejected and peer demoted (score -2)
 - [ ] recommendations (M5)
 
 ## Client (`app/`, static thin client — no server logic)

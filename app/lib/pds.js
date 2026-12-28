@@ -116,6 +116,37 @@ export async function getProofCar(did, collection, rkey) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+// --- authenticated writes (sign-in session) ---------------------------------
+export async function uploadBlob(session, bytes, mimeType) {
+  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.uploadBlob`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": mimeType },
+    body: bytes,
+  });
+  if (!res.ok) throw new Error(`uploadBlob ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`);
+  return (await res.json()).blob;
+}
+
+export async function putRecord(session, collection, rkey, record) {
+  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.putRecord`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ repo: session.did, collection, rkey, record }),
+  });
+  if (!res.ok) throw new Error(`putRecord ${res.status} ${(await res.text().catch(() => "")).slice(0, 120)}`);
+  return res.json();
+}
+
+export async function deleteRecord(session, collection, rkey) {
+  const res = await fetch(`${session.pds}/xrpc/com.atproto.repo.deleteRecord`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.accessJwt}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ repo: session.did, collection, rkey }),
+  });
+  if (!res.ok) throw new Error(`deleteRecord ${res.status}`);
+  return res.json();
+}
+
 // Assets: path -> typed blob ({ref:{$link}, mimeType, size}) or external
 // ({url}). Normalised to the compact shape the renderer fetches.
 export function normAssets(a) {

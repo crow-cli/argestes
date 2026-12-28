@@ -10,6 +10,7 @@ mod cid;
 mod index;
 mod proof;
 mod repo;
+mod shard;
 
 use wasm_bindgen::prelude::*;
 
@@ -83,6 +84,46 @@ pub fn parse_repo_diff(car_bytes: &[u8]) -> String {
     repo::parse_repo_diff(car_bytes)
         .map(|v| v.to_string())
         .unwrap_or_else(|| "{}".to_string())
+}
+
+/// Record proven by a `sync.getRecord` CAR for `key`, as JSON `{cid, value}`;
+/// "{}" if the key is absent or the proof does not verify.
+#[wasm_bindgen]
+pub fn proof_record(car_bytes: &[u8], key: &str) -> String {
+    proof::proof_record(car_bytes, key)
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "{}".to_string())
+}
+
+/// Bucket id for a term: `u16_le(sha256(term)) % 256` (= first hash byte).
+#[wasm_bindgen]
+pub fn shard_bucket(term: &str) -> u32 {
+    shard::bucket_of(term)
+}
+
+/// Sorted unique bucket ids for a query's terms, as a JSON array.
+#[wasm_bindgen]
+pub fn query_buckets(query: &str) -> String {
+    serde_json::to_string(&shard::buckets_for_query(query)).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Build every non-empty AKXS1 bucket shard from docs JSON. Returns
+/// `[{bucket, summary, blob (base64), bloom (base64)}]`.
+#[wasm_bindgen]
+pub fn build_shards(docs_json: &str) -> String {
+    shard::build_shards_json(docs_json)
+}
+
+/// BM25 search inside one AKXS1 shard blob → `[{uri, cid, title, score}]`.
+#[wasm_bindgen]
+pub fn shard_search(shard_bytes: &[u8], query: &str, limit: u32) -> String {
+    shard::search_json(shard_bytes, query, limit)
+}
+
+/// Validate an AKXS1 shard blob → `{docs, terms, bytes}` or "{}".
+#[wasm_bindgen]
+pub fn shard_summary(shard_bytes: &[u8]) -> String {
+    shard::summary_json(shard_bytes)
 }
 
 /// Summary of a proof CAR as JSON, or "{}" if it does not parse.

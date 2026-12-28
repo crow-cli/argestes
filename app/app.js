@@ -5,6 +5,7 @@ import { COLLECTION, pdsBase, setPdsBase, listRepos, describeRepo,
          listRecords, getRecord, getProofCar, getRepoCar, resolveIdentity, toPaper,
          fetchAsset, resolveHandle, createSession, getSession, clearSession } from "./lib/pds.js";
 import * as store from "./lib/store.js";
+import { publishShards, discoverPeers, peerSearch, verifyHit, bumpPeer } from "./lib/shards.js";
 import { renderTypst } from "./lib/typst.js";
 import { engine } from "./lib/engine.js";
 
@@ -17,10 +18,12 @@ let loaded = false;     // hydrated (from IndexedDB or the PDS)
 let eng = null;         // argestes-core wasm module
 let index = null;       // WASM SearchIndex
 let indexMs = 0;
-const state = { query: "", crawl: "" };
+const state = { query: "", crawl: "", peers: "" };
 let crawlEpoch = 0;     // bumps when the configured PDS changes
 let refreshing = null;
 let lastRefresh = 0;
+let peerTimer = null;   // debounce for peer fan-out
+let peerSeq = 0;        // ignore stale fan-out results
 
 // --- the WASM engine + local index -------------------------------------------
 async function initEngine() {
@@ -124,13 +127,81 @@ function refreshAll() {
   return refreshing;
 }
 
+// --- shard publish + peer fan-out (M4) ---------------------------------------
+async function doPublish() {
+  const s = getSession();
+  const out = $("pubStatus");
+  if (!s || !eng || !out) return;
+  out.textContent = "building shards…";
+  try {
+    const docs = papers.map(p => ({
+      uri: p.uri, cid: p.cid || "", title: p.title, authors: p.authors || [],
+      categories: p.categories || [], createdAt: p.createdAt || 0,
+      abstract: p.abstract || "", body: stripTypst(p.typst || ""),
+    }));
+    const res = await publishShards(eng, s, docs, (i, n) => { out.textContent = `publishing shard ${i}/${n}…`; });
+    out.textContent = `published ${res.buckets} shard record${res.buckets === 1 ? "" : "s"} · ${res.bytes} B`;
+  } catch (e) {
+    out.textContent = "publish failed: " + (e.message || e);
+  }
+}
+
+// A query is also a crawl: ask peers' shard records for the query buckets,
+// verify every shard blob/proof and every hit's record proof, then fold the
+// verified papers into the local index (so the next query is local).
+async function peerFanOut(q) {
+  const seq = ++peerSeq;
+  const query = q.trim();
+  if (!eng || !query) { state.peers = ""; return; }
+  const epoch = crawlEpoch;
+  const peers = await discoverPeers(getSession()?.did);
+  if (!peers.length || seq !== peerSeq) return;
+  state.peers = "asking peers…";
+  if ($("status")) paint();
+  const have = new Set(papers.map(p => p.uri));
+  const candidates = [];
+  let stats;
+  try {
+    stats = await peerSearch(eng, {
+      query, peers,
+      onHit: (h, peer) => { if (!have.has(h.uri)) { have.add(h.uri); candidates.push({ h, peer }); } },
+    });
+  } catch (e) {
+    state.peers = "peer error: " + (e.message || e);
+    if ($("status")) paint();
+    return;
+  }
+  if (epoch !== crawlEpoch || seq !== peerSeq) return;
+  let verified = 0;
+  for (const { h, peer } of candidates.slice(0, 5)) {
+    try {
+      const p = await verifyHit(eng, h, peer, pdsBase());
+      if (p) { upsertPapers([p]); await store.putPapers([p]); verified++; }
+      await bumpPeer(peer, { ok: 1 });
+    } catch (e) {
+      await bumpPeer(peer, { fail: 1 });
+    }
+  }
+  if (epoch !== crawlEpoch || seq !== peerSeq) return;
+  if (verified) { buildIndex(); loaded = true; }
+  state.peers = `peers: ${stats.peers} repo${stats.peers === 1 ? "" : "s"} · ${stats.shards} shard${stats.shards === 1 ? "" : "s"} · ${stats.hits} hit${stats.hits === 1 ? "" : "s"}${verified ? ` · ${verified} verified` : ""}${stats.failed ? ` · ${stats.failed} rejected` : ""}`;
+  if ($("status")) paint();
+}
+
+function schedulePeerFanOut() {
+  clearTimeout(peerTimer);
+  const q = state.query.trim();
+  if (!q) { peerSeq++; state.peers = ""; return; }
+  peerTimer = setTimeout(() => { peerFanOut(q); }, 220);
+}
+
 // --- PDS config bar ----------------------------------------------------------
 function renderConfig() {
   $("pdsUrl").value = pdsBase();
   $("pdsForm").onsubmit = (e) => {
     e.preventDefault();
     setPdsBase($("pdsUrl").value.trim());
-    crawlEpoch++; papers = []; loaded = false; index = null; state.query = ""; state.crawl = "";
+    crawlEpoch++; lastRefresh = 0; papers = []; loaded = false; index = null; state.query = ""; state.crawl = ""; state.peers = "";
     route();
   };
 }
@@ -162,7 +233,7 @@ function renderAuth() {
       const id = await resolveHandle(h);
       const sess = await createSession(id, pw);
       setPdsBase(sess.pds);
-      crawlEpoch++; papers = []; loaded = false; index = null; state.query = ""; state.crawl = "";
+      crawlEpoch++; lastRefresh = 0; papers = []; loaded = false; index = null; state.query = ""; state.crawl = ""; state.peers = "";
       $("pdsUrl").value = pdsBase();
       renderAuth();
       route();
@@ -179,6 +250,7 @@ function cardHtml(p) {
     ...p.categories.map(c => `<span class="chip">${esc(c)}</span>`),
     p.verified === true ? `<span class="chip ok" title="${esc(p.cid || "")}">verified ✓</span>` : "",
     p.verified === false ? `<span class="chip bad" title="${esc(p.cid || "")}">cid ✗</span>` : "",
+    p.via ? `<span class="chip ok" title="found via a peer's shard, verified against the record proof">via shard ✓</span>` : "",
     p.score != null ? `<span class="chip score">${p.score.toFixed(2)}</span>` : "",
   ].filter(Boolean).join(" ");
   return `<div class="card">
@@ -192,10 +264,12 @@ function cardHtml(p) {
 async function renderList() {
   const view = $("view");
   view.innerHTML = `
-    <div class="filters"><input id="q" type="search" placeholder="search the local index — titles, abstracts, typst source…" value="${esc(state.query)}"/></div>
+    <div class="filters"><input id="q" type="search" placeholder="search the local index — titles, abstracts, typst source…" value="${esc(state.query)}"/>
+      ${getSession() ? `<button id="pubShards" class="ghost" title="publish your local index as science.argestes.shard bucket records">publish shards</button><span id="pubStatus" class="pubstatus"></span>` : ""}</div>
     <div class="status" id="status">${loaded?"":"reading repos…"}</div>
     <div id="cards"></div>`;
-  $("q").addEventListener("input", e => { state.query = e.target.value; paint(); });
+  $("q").addEventListener("input", e => { state.query = e.target.value; paint(); schedulePeerFanOut(); });
+  if ($("pubShards")) $("pubShards").onclick = doPublish;
   if (!loaded) {
     try {
       await hydrate();
@@ -235,7 +309,8 @@ function paint() {
   }
   const idx = index ? ` · ${index.doc_count()} docs, ${index.term_count()} terms (indexed in ${indexMs.toFixed(0)} ms)` : "";
   const crawl = state.crawl ? ` · ${state.crawl}` : "";
-  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}${crawl}`;
+  const peer = state.peers ? ` · ${state.peers}` : "";
+  $("status").textContent = `${papers.length} paper${papers.length===1?"":"s"} on ${pdsBase()}${idx}${matchInfo}${crawl}${peer}`;
   $("cards").innerHTML = shown.length ? shown.map(cardHtml).join("")
     : `<div class="empty">no papers${q?" match":""} — <a href="#/repos">browse repos</a></div>`;
 }
