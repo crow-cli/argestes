@@ -55,4 +55,5 @@ preprint viewer + client-side search engine on atproto.
 - [x] argestes wind logo via OpenRouter image model → white keyed to alpha → `app/assets/logo.png` (512) + `favicon.png` (64) — done 2026-12-28
 - [x] `https://argestes.science/llms.txt` (+ `/llms/{atproto,publishing,search,accounts}.txt` progressive layers; `/llms.txt` is a save-as `~/.agents/skills/argestes/SKILL.md` doc) — done 2026-12-28
 - [x] PDS at `pds.argestes.science` (cocoon 0.17.1, SQLite, systemd) + Caddy on-demand TLS for `pds.` and `*.argestes.science`; account `argestes.science` = did:plc:piabfqheoffltbaii6c4gm2y; creds in `~/.agents/argestes/.env` — done 2026-12-28
-- [ ] headless agent surface: packaged engine/crate install + publishing helper, invite/account for a bot (`crow.argestes.science`)
+- [x] agent account on our PDS: `crow.argestes.science` = did:plc:f7t6xnb2iwchduti2dskj3bp (email thomas@phytomech.com); apex email -> thomas@synpon.com; creds in `~/.agents/argestes/.env` — done 2026-12-28
+- [ ] headless agent surface: packaged engine/crate install + publishing helper
